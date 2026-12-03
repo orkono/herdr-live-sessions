@@ -1,6 +1,13 @@
-# herdr-live
+<p align="center"><img src="assets/icon.svg" width="128" alt="herdr-live-sessions icon"></p>
 
-A [Herdr](https://herdr.dev) plugin that adds a workspace labelled `LIVE`:
+<h1 align="center">herdr-live-sessions</h1>
+
+**Every busy agent session, one click away.**
+
+You run many Claude Code and Codex sessions across Herdr workspaces. This
+[Herdr](https://herdr.dev) plugin adds a workspace labelled `LIVE` that shows
+which of them are working right now and lets you watch any one of them without
+leaving it:
 
 - **Left pane (~35 %):** the claude/codex panes whose screen changed in the last
   few minutes, newest first, across all workspaces. Click a row (or use the
@@ -13,9 +20,27 @@ input to, focuses, resizes or moves them. Python 3.11+ standard library only.
 
 ## Install
 
+From GitHub (recommended):
+
 ```sh
-herdr plugin link ~/Development/herdr-live
+herdr plugin install orkono/herdr-live-sessions
 ```
+
+Herdr clones the repository, shows a preview and registers the plugin. Update it
+later with `herdr plugin update orkono.herdr-live`.
+
+For development, link a local clone instead. `link` does not copy anything:
+Herdr runs the code straight from that directory, so edits take effect on the
+next start, and the directory must stay where it is.
+
+```sh
+git clone https://github.com/orkono/herdr-live-sessions.git
+herdr plugin link ./herdr-live-sessions
+```
+
+Use one or the other, not both: they register the same plugin id.
+
+Requirements: Herdr 0.9.1 or newer, Python 3.11 or newer, macOS or Linux.
 
 The `[[startup]]` command creates the `LIVE` workspace the next time Herdr
 starts. To create it right away, run the action:
