@@ -13,6 +13,11 @@ def main(argv: list[str]) -> int:
 
         list_main()
         return 0
+    if command == "viewer":
+        from herdr_live.viewer import main as viewer_main
+
+        viewer_main()
+        return 0
     print("usage: run.py <list|viewer|startup>", file=sys.stderr)
     return 2
 
