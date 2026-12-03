@@ -41,6 +41,15 @@ class HerdrClientTests(unittest.TestCase):
             ["herdr", "pane", "read", "w1:p1", "--source", "visible", "--format", "ansi"],
         )
 
+    def test_process_cmdlines(self):
+        r = FakeRunner(
+            '{"result":{"process_info":{"foreground_processes":'
+            '[{"cmdline":"python3 /x/run.py list"},{"argv":["zsh"]}]}}}'
+        )
+        cmdlines = HerdrClient("herdr", r).process_cmdlines("w1:p1")
+        self.assertEqual(cmdlines, ["python3 /x/run.py list", ""])
+        self.assertEqual(r.calls[0], ["herdr", "pane", "process-info", "--pane", "w1:p1"])
+
     def test_run_empty_stdout(self):
         self.assertEqual(HerdrClient("herdr", FakeRunner("")).run("x"), {})
 

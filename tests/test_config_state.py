@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from herdr_live.config import Config, load_config
-from herdr_live.state import read_selected, write_selected
+from herdr_live.state import read_pidfile, read_selected, write_pidfile, write_selected
 
 
 class ConfigTests(unittest.TestCase):
@@ -36,6 +36,17 @@ class StateTests(unittest.TestCase):
             self.assertIsNone(read_selected(Path(d)))
             write_selected(Path(d), "w1:p1")
             self.assertEqual(read_selected(Path(d)), "w1:p1")
+
+    def test_pidfile_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(read_pidfile(Path(d), "list"))
+            write_pidfile(Path(d), "list", 42, "w1:p1")
+            self.assertEqual(read_pidfile(Path(d), "list"), (42, "w1:p1"))
+
+    def test_pidfile_corrupt_is_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "list.pid.json").write_text("{oops")
+            self.assertIsNone(read_pidfile(Path(d), "list"))
 
 
 if __name__ == "__main__":

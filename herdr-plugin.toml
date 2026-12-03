@@ -1,0 +1,18 @@
+id = "orkono.herdr-live"
+name = "herdr-live"
+version = "0.1.0"
+description = "A LIVE workspace listing recently active claude/codex panes, with a live viewer of the selected one."
+min_herdr_version = "0.9.1"
+platforms = ["macos", "linux"]
+
+# Runs when Herdr starts: create the LIVE workspace if missing, or restart its
+# list/viewer processes if they are gone. Idempotent.
+[[startup]]
+command = ["python3", "run.py", "startup"]
+
+[[actions]]
+id = "open"
+title = "LIVE: open active sessions"
+description = "Ensure the LIVE workspace is running and switch to it."
+contexts = ["workspace"]
+command = ["python3", "run.py", "startup", "--focus"]
