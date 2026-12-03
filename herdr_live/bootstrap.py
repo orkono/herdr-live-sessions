@@ -1,6 +1,7 @@
 """Create or repair the LIVE workspace: list pane on the left, viewer on the right."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shlex
@@ -141,7 +142,14 @@ def _write_state(state_dir: Path, ws_id: str, panes: dict) -> None:
 
 
 def ensure_live_workspace(client: HerdrClient, state_dir: Path, run_py: Path) -> str:
-    """Ensure exactly one LIVE workspace runs the list and viewer; return its id."""
+    """Ensure exactly one LIVE workspace runs the list and viewer; return its id.
+    Serialised by an exclusive lock so concurrent callers cannot both create one."""
+    with open(state_dir / "startup.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _ensure_locked(client, state_dir, run_py)
+
+
+def _ensure_locked(client: HerdrClient, state_dir: Path, run_py: Path) -> str:
     ws_id = _find_live(client) or _create_workspace(client, run_py.parent)
     existing = _pane_ids(client, ws_id)
     if not existing:

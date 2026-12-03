@@ -5,22 +5,31 @@ import shutil
 import signal
 import sys
 import time
+from pathlib import Path
 
-from herdr_live.ansi import clip
+from herdr_live.ansi import clip, display_width
 from herdr_live.config import load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin
 from herdr_live.state import config_path, read_selected, state_dir
 
-_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l"
-_LEAVE_SCREEN = "\x1b[?25h\x1b[?1049l"
+_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l"
+_LEAVE_SCREEN = "\x1b[?7h\x1b[?25h\x1b[?1049l"
+_ERASE_EOL = "\x1b[K"
 _HEADER_TTL = 5.0
 _NO_SELECTION = "Select a session on the left"
+
+
+def _erase_tail(line: str, width: int) -> str:
+    """Append erase-to-end-of-line unless the line fills the width: erasing in
+    the pending-wrap state would blank the last column."""
+    return line if display_width(line) >= width else line + _ERASE_EOL
 
 
 def frame(header: str, body: str | None, message: str | None,
           width: int, height: int) -> str:
     """Build one full redraw: reverse-video header, then the bottom of body."""
-    lines = [f"\x1b[7m{clip(header, width)}\x1b[0m\x1b[K"]
+    head = clip(header, width)
+    lines = [_erase_tail(f"\x1b[7m{head}\x1b[0m", width)]
     room = max(height - 1, 0)
     if body is None:
         shown = [clip(message or "", width)] if room else []
@@ -29,7 +38,7 @@ def frame(header: str, body: str | None, message: str | None,
         if rows and rows[-1] == "":
             rows = rows[:-1]
         shown = [clip(r, width) for r in rows[-room:]] if room else []
-    lines += [f"{ln}\x1b[K" for ln in shown]
+    lines += [_erase_tail(ln, width) for ln in shown]
     return "\x1b[H" + "\r\n".join(lines) + "\x1b[J"
 
 
@@ -81,6 +90,14 @@ def render_frame(client: HerdrClient, cache: _HeaderCache,
     return frame(cache.get(selected, now), body, message, size.columns, size.lines)
 
 
+def _safe_selected(directory: Path) -> tuple[str | None, str | None]:
+    """Read the selection; an unreadable file becomes a message, not a crash."""
+    try:
+        return read_selected(directory), None
+    except OSError as exc:
+        return None, f"! {exc}"
+
+
 def _raise_exit(signum, _frame) -> None:
     raise SystemExit(0)
 
@@ -96,7 +113,12 @@ def main() -> None:
         sys.stdout.write(_ENTER_SCREEN)
         while True:
             try:
-                out = render_frame(client, cache, read_selected(directory), time.time())
+                selected, problem = _safe_selected(directory)
+                if problem:
+                    size = shutil.get_terminal_size()
+                    out = frame("LIVE", None, problem, size.columns, size.lines)
+                else:
+                    out = render_frame(client, cache, selected, time.time())
             except HerdrError as exc:
                 size = shutil.get_terminal_size()
                 out = frame("LIVE", None, f"! {exc}", size.columns, size.lines)

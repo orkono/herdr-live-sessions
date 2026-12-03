@@ -37,6 +37,24 @@ class ActivityTrackerTests(unittest.TestCase):
         self.assertEqual(t.active(6), [])
         self.assertIsNone(t.last_change("a"))
 
+    def test_kept_id_retains_history_when_read_failed(self):
+        t = ActivityTracker(180)
+        t.update({"a": "x"}, 0)
+        t.update({"a": "y"}, 5)
+        t.update({}, 10, keep=frozenset({"a"}))
+        self.assertEqual(t.active(10), [PaneActivity("a", 5)])
+        t.update({"a": "y"}, 12)
+        self.assertEqual(t.last_change("a"), 5)
+        t.update({"a": "z"}, 14)
+        self.assertEqual(t.last_change("a"), 14)
+
+    def test_kept_id_keeps_hash_so_same_content_is_not_a_change(self):
+        t = ActivityTracker(180)
+        t.update({"a": "x"}, 0)
+        t.update({}, 1, keep=frozenset({"a"}))
+        t.update({"a": "x"}, 2)
+        self.assertEqual(t.active(2), [])
+
     def test_newest_first(self):
         t = ActivityTracker(180)
         t.update({"a": "x", "b": "x"}, 0)

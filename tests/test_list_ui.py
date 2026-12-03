@@ -5,8 +5,11 @@ from pathlib import Path
 from herdr_live.activity import PaneActivity
 from herdr_live.ansi import display_width
 from herdr_live.list_ui import (
-    Row, UiState, build_rows, handle_input, parse_click, render,
+    Row, UiState, build_rows, draw_text, handle_input, parse_click, render, scan,
 )
+from herdr_live.activity import ActivityTracker
+from herdr_live.config import Config
+from herdr_live.herdr import HerdrError
 from herdr_live.state import read_selected
 
 PANES = {
@@ -58,6 +61,10 @@ class RenderTest(unittest.TestCase):
         self.assertIn("\x1b[7m", lines[2])
         self.assertEqual(lines[0], "LIVE · 2 active")
 
+    def test_header_counts_only_active_rows(self):
+        lines = render([_row("a"), _row("b", active=False)], None, 80, 10, None, 3)
+        self.assertEqual(lines[0], "LIVE \u00b7 1 active")
+
     def test_render_inactive_marker(self):
         lines = render([_row("a", active=False)], None, 80, 10, None, 3)
         self.assertTrue(lines[1].startswith("○"))
@@ -77,6 +84,46 @@ class RenderTest(unittest.TestCase):
     def test_render_limits_height(self):
         rows = [_row(str(i)) for i in range(20)]
         self.assertLessEqual(len(render(rows, None, 80, 5, "err", 3)), 5)
+
+
+class DrawTextTest(unittest.TestCase):
+    def test_full_width_row_not_followed_by_erase(self):
+        out = draw_text(["x" * 20, "short"], 20)
+        self.assertNotIn("x\x1b[K", out)
+        self.assertIn("short\x1b[K", out)
+
+
+class FakeClient:
+    def __init__(self, failing=()):
+        self.failing = set(failing)
+
+    def list_panes(self):
+        return [dict(PANES[k], agent_session={"agent": "claude"}) for k in ("a", "b")]
+
+    def list_workspaces(self):
+        return [{"workspace_id": "w1", "label": "WS"}]
+
+    def read_pane(self, pane_id, fmt):
+        if pane_id in self.failing:
+            raise HerdrError("gone")
+        return self.text
+
+    text = "x"
+
+
+class ScanTest(unittest.TestCase):
+    def test_history_survives_one_failed_read(self):
+        config = Config(2.0, 180.0, 0.5, ("claude",))
+        tracker = ActivityTracker(180)
+        client = FakeClient()
+        scan(client, tracker, config, None, None, 0.0)
+        client.text = "y"
+        scan(client, tracker, config, None, None, 5.0)
+        client.failing = {"a"}
+        rows, failed = scan(client, tracker, config, None, None, 7.0)
+        self.assertEqual(failed, 1)
+        self.assertIn("a", [r.pane_id for r in rows])
+        self.assertEqual(tracker.last_change("a"), 5.0)
 
 
 class ParseClickTest(unittest.TestCase):

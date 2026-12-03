@@ -20,16 +20,24 @@ class ActivityTracker:
         self._hashes: dict[str, bytes] = {}
         self._changes: dict[str, float] = {}
 
-    def update(self, contents: dict[str, str], now: float) -> None:
+    def update(self, contents: dict[str, str], now: float,
+               keep: frozenset[str] = frozenset()) -> None:
+        """Record new screen contents. Ids in `keep` (still present, but their
+        read failed) retain their previous hash and last change."""
         hashes = {pid: _digest(text) for pid, text in contents.items()}
+        kept_hashes = {
+            pid: self._hashes[pid] for pid in keep
+            if pid not in hashes and pid in self._hashes
+        }
         changes = {
-            pid: self._changes[pid] for pid in hashes if pid in self._changes
+            pid: self._changes[pid]
+            for pid in (*hashes, *kept_hashes) if pid in self._changes
         }
         for pid, digest in hashes.items():
             previous = self._hashes.get(pid)
             if previous is not None and previous != digest:
                 changes[pid] = now
-        self._hashes = hashes
+        self._hashes = {**hashes, **kept_hashes}
         self._changes = changes
 
     def active(self, now: float) -> list[PaneActivity]:

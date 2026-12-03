@@ -103,6 +103,11 @@ class EnsureLiveWorkspaceTest(unittest.TestCase):
         stored = json.loads((self.dir / "live_panes.json").read_text())
         self.assertEqual(stored, {"list": "wN:p1", "viewer": "wN:p2"})
 
+    def test_ensure_takes_startup_lock(self):
+        client = FakeClient([{"workspace_id": "w1", "label": "ORKONO"}], [])
+        self.assertEqual(ensure_live_workspace(client, self.dir, RUN_PY), "wN")
+        self.assertTrue((self.dir / "startup.lock").exists())
+
     def test_ensure_reuses_existing_workspace(self):
         (self.dir / "live_panes.json").write_text(
             json.dumps({"list": "wL:p1", "viewer": "wL:p2"})

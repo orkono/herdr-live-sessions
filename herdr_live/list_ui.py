@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from herdr_live.activity import ActivityTracker, PaneActivity, format_age
-from herdr_live.ansi import clip
+from herdr_live.ansi import clip, display_width
 from herdr_live.config import Config, load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin, filter_agent_panes
 from herdr_live.state import config_path, read_selected, state_dir, write_selected
@@ -21,8 +21,8 @@ from herdr_live.state import config_path, read_selected, state_dir, write_select
 _CLICK = re.compile(rb"\x1b\[<0;(\d+);(\d+)M")
 _REVERSE = "\x1b[7m"
 _RESET = "\x1b[0m"
-_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h"
-_LEAVE_SCREEN = "\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l"
+_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h"
+_LEAVE_SCREEN = "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l"
 _KEY_UP = b"\x1b[A"
 _KEY_DOWN = b"\x1b[B"
 
@@ -81,7 +81,7 @@ def render(
     error: str | None,
     window_minutes: int,
 ) -> list[str]:
-    lines = [f"LIVE · {len(rows)} active"]
+    lines = [f"LIVE · {sum(r.active for r in rows)} active"]
     if rows:
         lines += [_row_line(r, selected) for r in rows]
     else:
@@ -117,19 +117,20 @@ def scan(
     exclude_workspace: str | None,
     selected: str | None,
     now: float,
-) -> list[Row]:
-    """Poll herdr once, update the tracker and return the rows to display."""
+) -> tuple[list[Row], int]:
+    """Poll herdr once, update the tracker; return (rows, failed read count)."""
     panes = filter_agent_panes(client.list_panes(), config.agents, exclude_workspace)
     labels = {w["workspace_id"]: w.get("label", "") for w in client.list_workspaces()}
     contents: dict[str, str] = {}
+    failed: set[str] = set()
     for pane in panes:
         try:
             contents[pane["pane_id"]] = client.read_pane(pane["pane_id"], "text")
         except HerdrError:
-            continue  # pane closed between list and read
-    tracker.update(contents, now)
+            failed.add(pane["pane_id"])
+    tracker.update(contents, now, keep=frozenset(failed))
     by_id = {p["pane_id"]: p for p in panes}
-    return build_rows(tracker.active(now), by_id, labels, selected, now)
+    return build_rows(tracker.active(now), by_id, labels, selected, now), len(failed)
 
 
 def _move(state: UiState, step: int) -> str | None:
@@ -172,13 +173,19 @@ def handle_input(data: bytes, state: UiState, directory: Path) -> bool:
     return False
 
 
+def draw_text(lines: list[str], width: int) -> str:
+    """Full-redraw text; erase-to-EOL only on lines shorter than the width."""
+    def tail(line: str) -> str:
+        return line if display_width(line) >= width else line + "\x1b[K"
+
+    return "\x1b[H" + "\r\n".join(tail(ln) for ln in lines) + "\x1b[J"
+
+
 def _draw(state: UiState, config: Config) -> None:
     size = shutil.get_terminal_size()
     lines = render(state.rows, state.selected, size.columns, size.lines,
                    state.error, int(config.active_window // 60))
-    out = ["\x1b[H"] + [f"{ln}\x1b[K\r\n" for ln in lines[:-1]]
-    out.append(f"{lines[-1]}\x1b[K" if lines else "")
-    sys.stdout.write("".join(out) + "\x1b[J")
+    sys.stdout.write(draw_text(lines, size.columns))
     sys.stdout.flush()
 
 
@@ -189,9 +196,9 @@ def _loop(client, tracker, config, directory, state) -> None:
         now = time.time()
         if now >= next_scan:
             try:
-                state.rows = scan(client, tracker, config, _live_workspace(directory),
-                                  state.selected, now)
-                state.error = None
+                state.rows, failed = scan(client, tracker, config,
+                                          _live_workspace(directory), state.selected, now)
+                state.error = f"{failed} pane reads failed" if failed else None
             except HerdrError as exc:
                 state.error = str(exc)
             next_scan = now + config.scan_interval
@@ -215,6 +222,8 @@ def main() -> None:
         tty.setcbreak(fd)
         sys.stdout.write(_ENTER_SCREEN)
         _loop(client, tracker, config, directory, state)
+    except KeyboardInterrupt:
+        pass
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, saved)
         sys.stdout.write(_LEAVE_SCREEN)
