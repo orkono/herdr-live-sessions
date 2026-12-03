@@ -8,14 +8,14 @@ from pathlib import Path
 
 def state_dir() -> Path:
     env = os.environ.get("HERDR_PLUGIN_STATE_DIR")
-    path = Path(env) if env else Path.home() / ".local" / "state" / "herdr-live"
+    path = Path(env) if env else Path.home() / ".local" / "state" / "herdr-live-sessions"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def config_path() -> Path:
     env = os.environ.get("HERDR_PLUGIN_CONFIG_DIR")
-    base = Path(env) if env else Path.home() / ".config" / "herdr-live"
+    base = Path(env) if env else Path.home() / ".config" / "herdr-live-sessions"
     return base / "config.toml"
 
 

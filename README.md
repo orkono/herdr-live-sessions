@@ -27,7 +27,7 @@ herdr plugin install orkono/herdr-live-sessions
 ```
 
 Herdr clones the repository, shows a preview and registers the plugin. Update it
-later with `herdr plugin update orkono.herdr-live`.
+later with `herdr plugin update orkono.herdr-live-sessions`.
 
 For development, link a local clone instead. `link` does not copy anything:
 Herdr runs the code straight from that directory, so edits take effect on the
@@ -46,7 +46,7 @@ The `[[startup]]` command creates the `LIVE` workspace the next time Herdr
 starts. To create it right away, run the action:
 
 ```sh
-herdr plugin action invoke open --plugin orkono.herdr-live
+herdr plugin action invoke open --plugin orkono.herdr-live-sessions
 ```
 
 `LIVE: open active sessions` (`open`) creates the workspace if needed and
@@ -57,7 +57,7 @@ restarted.
 ## Configuration
 
 Optional `config.toml` in the plugin config directory
-(`herdr plugin config-dir orkono.herdr-live`):
+(`herdr plugin config-dir orkono.herdr-live-sessions`):
 
 | Key               | Default                | Meaning                                         |
 |-------------------|------------------------|-------------------------------------------------|
