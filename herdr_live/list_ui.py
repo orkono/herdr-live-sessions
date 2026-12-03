@@ -1,0 +1,211 @@
+"""Left pane of herdr-live: recently active agent panes, click to select."""
+from __future__ import annotations
+
+import os
+import re
+import select
+import shutil
+import sys
+import termios
+import time
+import tty
+from dataclasses import dataclass
+from pathlib import Path
+
+from herdr_live.activity import ActivityTracker, PaneActivity, format_age
+from herdr_live.ansi import clip
+from herdr_live.config import Config, load_config
+from herdr_live.herdr import HerdrClient, HerdrError, default_bin, filter_agent_panes
+from herdr_live.state import config_path, read_selected, state_dir, write_selected
+
+_CLICK = re.compile(rb"\x1b\[<0;(\d+);(\d+)M")
+_REVERSE = "\x1b[7m"
+_RESET = "\x1b[0m"
+_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h"
+_LEAVE_SCREEN = "\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l"
+_KEY_UP = b"\x1b[A"
+_KEY_DOWN = b"\x1b[B"
+
+
+@dataclass(frozen=True)
+class Row:
+    pane_id: str
+    workspace: str
+    title: str
+    agent: str
+    age: str
+    active: bool
+
+
+def _make_row(pane_id, pane, ws_labels, age, active) -> Row:
+    ws_id = pane.get("workspace_id", "")
+    return Row(
+        pane_id=pane_id,
+        workspace=ws_labels.get(ws_id, ws_id),
+        title=pane.get("terminal_title_stripped", ""),
+        agent=(pane.get("agent_session") or {}).get("agent", ""),
+        age=age,
+        active=active,
+    )
+
+
+def build_rows(
+    active: list[PaneActivity],
+    panes: dict[str, dict],
+    ws_labels: dict[str, str],
+    selected: str | None,
+    now: float,
+) -> list[Row]:
+    rows = [
+        _make_row(a.pane_id, panes[a.pane_id], ws_labels,
+                  format_age(now - a.last_change), True)
+        for a in active
+        if a.pane_id in panes
+    ]
+    if selected in panes and selected not in {r.pane_id for r in rows}:
+        rows.append(_make_row(selected, panes[selected], ws_labels, "-", False))
+    return rows
+
+
+def _row_line(row: Row, selected: str | None) -> str:
+    marker = "●" if row.active else "○"
+    text = f"{marker} {row.workspace} {row.title} {row.agent} {row.age}"
+    return f"{_REVERSE}{text}{_RESET}" if row.pane_id == selected else text
+
+
+def render(
+    rows: list[Row],
+    selected: str | None,
+    width: int,
+    height: int,
+    error: str | None,
+    window_minutes: int,
+) -> list[str]:
+    lines = [f"LIVE · {len(rows)} active"]
+    if rows:
+        lines += [_row_line(r, selected) for r in rows]
+    else:
+        lines.append(f"No active sessions in the last {window_minutes} minutes")
+    if error:
+        lines = lines[: max(height - 1, 1)] + ["! " + error]
+    return [clip(ln, width) for ln in lines[:height]]
+
+
+def parse_click(data: bytes) -> int | None:
+    match = _CLICK.fullmatch(data)
+    return int(match.group(2)) - 1 if match else None
+
+
+@dataclass
+class UiState:
+    rows: list[Row]
+    selected: str | None
+    error: str | None = None
+
+
+def _live_workspace(directory: Path) -> str | None:
+    try:
+        return (directory / "live_workspace").read_text().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def scan(
+    client: HerdrClient,
+    tracker: ActivityTracker,
+    config: Config,
+    exclude_workspace: str | None,
+    selected: str | None,
+    now: float,
+) -> list[Row]:
+    """Poll herdr once, update the tracker and return the rows to display."""
+    panes = filter_agent_panes(client.list_panes(), config.agents, exclude_workspace)
+    labels = {w["workspace_id"]: w.get("label", "") for w in client.list_workspaces()}
+    contents: dict[str, str] = {}
+    for pane in panes:
+        try:
+            contents[pane["pane_id"]] = client.read_pane(pane["pane_id"], "text")
+        except HerdrError:
+            continue  # pane closed between list and read
+    tracker.update(contents, now)
+    by_id = {p["pane_id"]: p for p in panes}
+    return build_rows(tracker.active(now), by_id, labels, selected, now)
+
+
+def _move(state: UiState, step: int) -> str | None:
+    ids = [r.pane_id for r in state.rows]
+    if not ids:
+        return state.selected
+    if state.selected not in ids:
+        return ids[0]
+    return ids[max(0, min(len(ids) - 1, ids.index(state.selected) + step))]
+
+
+def handle_input(data: bytes, state: UiState, directory: Path) -> bool:
+    """Apply one input chunk. Returns True to quit."""
+    if data in (b"q", b"Q"):
+        return True
+    selected = state.selected
+    if data == _KEY_UP:
+        state.selected = _move(state, -1)
+    elif data == _KEY_DOWN:
+        state.selected = _move(state, 1)
+    elif data in (b"\r", b"\n"):
+        if selected:
+            write_selected(directory, selected)
+    else:
+        row = parse_click(data)
+        index = None if row is None else row - 1
+        if index is not None and 0 <= index < len(state.rows):
+            state.selected = state.rows[index].pane_id
+            write_selected(directory, state.selected)
+    return False
+
+
+def _draw(state: UiState, config: Config) -> None:
+    size = shutil.get_terminal_size()
+    lines = render(state.rows, state.selected, size.columns, size.lines,
+                   state.error, int(config.active_window // 60))
+    out = ["\x1b[H"] + [f"{ln}\x1b[K\r\n" for ln in lines[:-1]]
+    out.append(f"{lines[-1]}\x1b[K" if lines else "")
+    sys.stdout.write("".join(out) + "\x1b[J")
+    sys.stdout.flush()
+
+
+def _loop(client, tracker, config, directory, state) -> None:
+    fd = sys.stdin.fileno()
+    next_scan = 0.0
+    while True:
+        now = time.time()
+        if now >= next_scan:
+            try:
+                state.rows = scan(client, tracker, config, _live_workspace(directory),
+                                  state.selected, now)
+                state.error = None
+            except HerdrError as exc:
+                state.error = str(exc)
+            next_scan = now + config.scan_interval
+            _draw(state, config)
+        ready, _, _ = select.select([fd], [], [], max(0.0, next_scan - time.time()))
+        if ready:
+            if handle_input(os.read(fd, 1024), state, directory):
+                return
+            _draw(state, config)
+
+
+def main() -> None:
+    config = load_config(config_path())
+    directory = state_dir()
+    client = HerdrClient(default_bin())
+    tracker = ActivityTracker(config.active_window)
+    state = UiState(rows=[], selected=read_selected(directory))
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        sys.stdout.write(_ENTER_SCREEN)
+        _loop(client, tracker, config, directory, state)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        sys.stdout.write(_LEAVE_SCREEN)
+        sys.stdout.flush()
