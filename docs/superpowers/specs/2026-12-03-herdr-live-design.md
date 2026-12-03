@@ -5,7 +5,7 @@ Status: draft, awaiting approval
 
 ## Intent
 
-Osman runs dozens of AI agent panes (Claude Code, Codex) across many Herdr
+The user runs dozens of AI agent panes (Claude Code, Codex) across many Herdr
 workspaces — 115 panes, ~64 of them agents, at the time of writing. He wants one
 place to see which of them are working right now and to watch any one of them
 without leaving that place. Watching is enough; typing into the watched session
@@ -67,11 +67,11 @@ is not required.
 
 ## Design
 
-**Language/runtime:** Python 3, standard library only (Osman's call delegated;
+**Language/runtime:** Python 3, standard library only (builder's call;
 available on the machine, no install step).
 
-**Repository:** `~/Development/herdr-live`, remote under `github.com/orkono`
-(created by Osman).
+**Repository:** `~/Development/herdr-live`, remote `github.com/orkono/herdr-live-sessions`
+(created by the owner).
 
 **Startup (`[[startup]]`):** idempotently ensure the LIVE workspace exists:
 find a workspace labelled `LIVE`; if missing, create it without focusing, split
