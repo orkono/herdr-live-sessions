@@ -1,8 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from herdr_live.activity import PaneActivity
 from herdr_live.ansi import display_width
-from herdr_live.list_ui import Row, build_rows, parse_click, render
+from herdr_live.list_ui import (
+    Row, UiState, build_rows, handle_input, parse_click, render,
+)
+from herdr_live.state import read_selected
 
 PANES = {
     "a": {"pane_id": "a", "workspace_id": "w1", "terminal_title_stripped": "one",
@@ -79,6 +84,42 @@ class ParseClickTest(unittest.TestCase):
         self.assertEqual(parse_click(b"\x1b[<0;5;3M"), 2)
         self.assertIsNone(parse_click(b"\x1b[<0;5;3m"))
         self.assertIsNone(parse_click(b"x"))
+
+
+class HandleInputTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.state = UiState(rows=[_row("a"), _row("b"), _row("c")], selected="a")
+
+    def test_coalesced_press_release_selects_once(self):
+        self.assertFalse(handle_input(b"\x1b[<0;5;3M\x1b[<0;5;3m", self.state, self.dir))
+        self.assertEqual(self.state.selected, "b")
+        self.assertEqual(read_selected(self.dir), "b")
+
+    def test_repeated_arrows_move_by_count(self):
+        handle_input(b"\x1b[B\x1b[B", self.state, self.dir)
+        self.assertEqual(self.state.selected, "c")
+        handle_input(b"\x1b[A\x1b[A\x1b[A", self.state, self.dir)
+        self.assertEqual(self.state.selected, "a")
+
+    def test_q_inside_chunk_quits(self):
+        self.assertTrue(handle_input(b"\x1b[Bq", self.state, self.dir))
+
+    def test_header_and_out_of_range_clicks_ignored(self):
+        handle_input(b"\x1b[<0;5;1M\x1b[<0;5;9M", self.state, self.dir)
+        self.assertEqual(self.state.selected, "a")
+        self.assertIsNone(read_selected(self.dir))
+
+    def test_wheel_then_click_still_selects(self):
+        handle_input(b"\x1b[<64;5;3M\x1b[<0;5;4M", self.state, self.dir)
+        self.assertEqual(self.state.selected, "c")
+        self.assertEqual(read_selected(self.dir), "c")
+
+    def test_enter_writes_highlight(self):
+        handle_input(b"\x1b[B\r", self.state, self.dir)
+        self.assertEqual(read_selected(self.dir), "b")
 
 
 if __name__ == "__main__":

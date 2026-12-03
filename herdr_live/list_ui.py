@@ -141,24 +141,34 @@ def _move(state: UiState, step: int) -> str | None:
     return ids[max(0, min(len(ids) - 1, ids.index(state.selected) + step))]
 
 
-def handle_input(data: bytes, state: UiState, directory: Path) -> bool:
-    """Apply one input chunk. Returns True to quit."""
-    if data in (b"q", b"Q"):
+_TOKEN = re.compile(rb"\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-?]*[ -/]*[@-~]|.", re.DOTALL)
+
+
+def _apply_token(token: bytes, state: UiState, directory: Path) -> bool:
+    """Apply one input token. Returns True to quit."""
+    if token in (b"q", b"Q"):
         return True
-    selected = state.selected
-    if data == _KEY_UP:
+    if token == _KEY_UP:
         state.selected = _move(state, -1)
-    elif data == _KEY_DOWN:
+    elif token == _KEY_DOWN:
         state.selected = _move(state, 1)
-    elif data in (b"\r", b"\n"):
-        if selected:
-            write_selected(directory, selected)
+    elif token in (b"\r", b"\n"):
+        if state.selected:
+            write_selected(directory, state.selected)
     else:
-        row = parse_click(data)
+        row = parse_click(token)
         index = None if row is None else row - 1
         if index is not None and 0 <= index < len(state.rows):
             state.selected = state.rows[index].pane_id
             write_selected(directory, state.selected)
+    return False
+
+
+def handle_input(data: bytes, state: UiState, directory: Path) -> bool:
+    """Apply every event in an input chunk in order. Returns True to quit."""
+    for match in _TOKEN.finditer(data):
+        if _apply_token(match.group(), state, directory):
+            return True
     return False
 
 
