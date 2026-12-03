@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from herdr_live.bootstrap import ensure_live_workspace, pid_runs_role, runs_role
+from herdr_live.herdr import HerdrError
 from herdr_live.state import write_pidfile
 
 RUN_PY = Path("/opt/herdr-live/run.py")
@@ -27,7 +28,10 @@ class FakeClient:
         return list(self.panes)
 
     def process_cmdlines(self, pane_id):
-        return list(self.cmdlines.get(pane_id, []))
+        value = self.cmdlines.get(pane_id, [])
+        if isinstance(value, Exception):
+            raise value
+        return list(value)
 
     def run(self, *args):
         self.calls.append(args)
@@ -52,6 +56,19 @@ def _live_client(cmdlines=None):
         ],
         cmdlines,
     )
+
+
+def _splitting_run(client, new_pane):
+    original = client.run
+
+    def run(*args):
+        if args[:2] == ("pane", "split"):
+            client.calls.append(args)
+            client.panes.append({"pane_id": new_pane, "workspace_id": "wL"})
+            return {}
+        return original(*args)
+
+    return run
 
 
 def _ours(role):
@@ -123,6 +140,38 @@ class EnsureLiveWorkspaceTest(unittest.TestCase):
         with mock.patch("herdr_live.bootstrap.pid_runs_role", return_value=False):
             ensure_live_workspace(client, self.dir, RUN_PY)
         self.assertEqual(len(client.commands("pane", "run")), 2)
+
+    def test_ensure_keeps_running_viewer_when_list_pane_closed(self):
+        (self.dir / "live_panes.json").write_text(
+            json.dumps({"list": "wL:p1", "viewer": "wL:p2"})
+        )
+        client = FakeClient(
+            [{"workspace_id": "wL", "label": "LIVE"}],
+            [{"pane_id": "wL:p2", "workspace_id": "wL"}],
+            {"wL:p2": _ours("viewer")},
+        )
+        client.run = _splitting_run(client, "wL:p3")
+        ensure_live_workspace(client, self.dir, RUN_PY)
+        self.assertEqual(len(client.commands("pane", "split")), 1)
+        runs = client.commands("pane", "run")
+        self.assertEqual([r[2] for r in runs], ["wL:p3"])
+        self.assertTrue(runs[0][3].endswith(f"{RUN_PY} list"))
+        stored = json.loads((self.dir / "live_panes.json").read_text())
+        self.assertEqual(stored, {"list": "wL:p3", "viewer": "wL:p2"})
+
+    def test_ensure_detects_swapped_roles(self):
+        client = _live_client({"wL:p1": _ours("viewer"), "wL:p2": _ours("list")})
+        ensure_live_workspace(client, self.dir, RUN_PY)
+        self.assertEqual(client.commands("pane", "run"), [])
+
+    def test_process_info_error_falls_back_to_pidfile(self):
+        write_pidfile(self.dir, "list", 101, "wL:p1")
+        write_pidfile(self.dir, "viewer", 102, "wL:p2")
+        error = HerdrError("process-info failed")
+        client = _live_client({"wL:p1": error, "wL:p2": error})
+        with mock.patch("herdr_live.bootstrap.pid_runs_role", return_value=True):
+            self.assertEqual(ensure_live_workspace(client, self.dir, RUN_PY), "wL")
+        self.assertEqual(client.commands("pane", "run"), [])
 
     def test_pane_command_forwards_state_dir(self):
         client = _live_client()

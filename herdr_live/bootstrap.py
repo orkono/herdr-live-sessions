@@ -42,7 +42,11 @@ def pid_runs_role(pid: int, role: str) -> bool:
 def is_running(client: HerdrClient, pane: str, role: str, state_dir: Path) -> bool:
     """process-info first; shells wrapped in an inner pty (e.g. atuin pty-proxy)
     hide python from it, so fall back to the pidfile the role wrote at start."""
-    if runs_role(client.process_cmdlines(pane), role):
+    try:
+        cmdlines = client.process_cmdlines(pane)
+    except HerdrError:
+        cmdlines = []
+    if runs_role(cmdlines, role):
         return True
     recorded = read_pidfile(state_dir, role)
     return recorded is not None and recorded[1] == pane and pid_runs_role(recorded[0], role)
@@ -79,25 +83,44 @@ def _read_stored(state_dir: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _ordered_panes(existing: list[str], stored: dict) -> list[str]:
-    """Stored list/viewer ids if both still exist, else the listed order."""
-    remembered = [stored.get(role) for role in ROLES]
-    if all(pane in existing for pane in remembered):
-        return remembered
-    return existing[:2]
+def _serving_roles(client: HerdrClient, panes: list[str], state_dir: Path) -> dict:
+    """Map each role to a pane that already runs it, decided by what is running."""
+    serving: dict = {}
+    for role in ROLES:
+        for pane in panes:
+            if pane not in serving.values() and is_running(client, pane, role, state_dir):
+                serving[role] = pane
+                break
+    return serving
 
 
-def _ensure_split(client: HerdrClient, ws_id: str, panes: list[str]) -> list[str]:
-    if not panes:
-        raise HerdrError(f"LIVE workspace {ws_id} has no panes")
-    if len(panes) >= 2:
-        return panes
-    left = panes[0]
-    client.run("pane", "split", left, "--direction", "right", "--ratio", SPLIT_RATIO, "--no-focus")
-    others = [p for p in _pane_ids(client, ws_id) if p != left]
-    if not others:
-        raise HerdrError(f"split of {left} produced no new pane")
-    return [left, others[0]]
+def _split_new_pane(client: HerdrClient, ws_id: str, base: str) -> str:
+    before = set(_pane_ids(client, ws_id))
+    result = client.run(
+        "pane", "split", base, "--direction", "right", "--ratio", SPLIT_RATIO, "--no-focus"
+    )
+    new = result.get("result", {}).get("pane", {}).get("pane_id")
+    added = [p for p in _pane_ids(client, ws_id) if p not in before]
+    if new or added:
+        return new or added[0]
+    raise HerdrError(f"split of {base} produced no new pane")
+
+
+def _assign_missing(client, ws_id, panes, serving, stored) -> dict:
+    """Give every role without a running process a free pane, splitting if none is left.
+    Free panes prefer the role stored for them. A recreated pane may swap the layout."""
+    assigned = dict(serving)
+    for role in ROLES:
+        if role in assigned:
+            continue
+        free = [p for p in panes if p not in assigned.values()]
+        if stored.get(role) in free:
+            assigned[role] = stored[role]
+        elif free:
+            assigned[role] = free[0]
+        else:
+            assigned[role] = _split_new_pane(client, ws_id, panes[0])
+    return assigned
 
 
 def pane_command(run_py: Path, role: str, state_dir: Path) -> str:
@@ -107,22 +130,24 @@ def pane_command(run_py: Path, role: str, state_dir: Path) -> str:
     return shlex.join(["env", *env, sys.executable, str(run_py), role])
 
 
-def _start_missing(client: HerdrClient, panes: list[str], run_py: Path, state_dir: Path) -> None:
-    for pane, role in zip(panes, ROLES):
-        if not is_running(client, pane, role, state_dir):
-            client.run("pane", "run", pane, pane_command(run_py, role, state_dir))
+def _start(client: HerdrClient, panes: dict, run_py: Path, state_dir: Path) -> None:
+    for role, pane in panes.items():
+        client.run("pane", "run", pane, pane_command(run_py, role, state_dir))
 
 
-def _write_state(state_dir: Path, ws_id: str, panes: list[str]) -> None:
+def _write_state(state_dir: Path, ws_id: str, panes: dict) -> None:
     (state_dir / "live_workspace").write_text(ws_id)
-    (state_dir / "live_panes.json").write_text(json.dumps(dict(zip(ROLES, panes))))
+    (state_dir / "live_panes.json").write_text(json.dumps({r: panes[r] for r in ROLES}))
 
 
 def ensure_live_workspace(client: HerdrClient, state_dir: Path, run_py: Path) -> str:
     """Ensure exactly one LIVE workspace runs the list and viewer; return its id."""
     ws_id = _find_live(client) or _create_workspace(client, run_py.parent)
     existing = _pane_ids(client, ws_id)
-    panes = _ensure_split(client, ws_id, _ordered_panes(existing, _read_stored(state_dir)))
-    _start_missing(client, panes, run_py, state_dir)
-    _write_state(state_dir, ws_id, panes)
+    if not existing:
+        raise HerdrError(f"LIVE workspace {ws_id} has no panes")
+    serving = _serving_roles(client, existing, state_dir)
+    assigned = _assign_missing(client, ws_id, existing, serving, _read_stored(state_dir))
+    _start(client, {r: assigned[r] for r in ROLES if r not in serving}, run_py, state_dir)
+    _write_state(state_dir, ws_id, assigned)
     return ws_id
