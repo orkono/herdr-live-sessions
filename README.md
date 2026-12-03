@@ -28,7 +28,9 @@ herdr plugin install orkono/herdr-live-sessions
 ```
 
 Herdr clones the repository, shows a preview and registers the plugin. Update it
-later with `herdr plugin update orkono.herdr-live-sessions`.
+later with `herdr plugin update orkono.herdr-live-sessions` (Herdr 0.9.5 and
+newer; on older versions run `herdr plugin uninstall orkono.herdr-live-sessions`
+and install again).
 
 For development, link a local clone instead. `link` does not copy anything:
 Herdr runs the code straight from that directory, so edits take effect on the
