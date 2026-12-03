@@ -9,9 +9,10 @@ You run many Claude Code and Codex sessions across Herdr workspaces. This
 which of them are working right now and lets you watch any one of them without
 leaving it:
 
-- **Left pane (~35 %):** the claude/codex panes whose screen changed in the last
-  few minutes, newest first, across all workspaces. Click a row (or use the
-  arrow keys and Enter) to select it.
+- **Left pane (~35 %):** first the sessions **waiting for you** (marked `?`),
+  then the claude/codex panes whose screen changed in the last few minutes,
+  newest first, across all workspaces. Click a row (or use the arrow keys and
+  Enter) to select it.
 - **Right pane (~65 %):** a live, read-only view of the selected pane, refreshed
   twice a second.
 
@@ -53,6 +54,20 @@ herdr plugin action invoke open --plugin orkono.herdr-live-sessions
 switches to it. Startup is idempotent: if `LIVE` exists it is reused, a missing
 split is recreated, and only list/viewer processes that are not running are
 restarted.
+
+## Waiting for you
+
+A session counts as waiting while its screen shows a choice dialog: an
+`AskUserQuestion` prompt, a permission prompt or a usage-limit choice. These end
+in a numbered option under the `❯` cursor and an `Enter to select` /
+`Esc to cancel` footer; only the bottom 12 lines of the screen are checked, so
+the same words quoted in a conversation do not count. Waiting sessions stay at
+the top of the list until the dialog is answered, however long that takes.
+Panes that Herdr itself reports as `blocked` count as waiting too.
+
+The dialog is read from the screen because Herdr cannot classify Claude Code
+panes that run inside an inner pty such as `atuin pty-proxy`: it only sees the
+wrapper process.
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 id = "orkono.herdr-live-sessions"
 name = "herdr-live-sessions"
-version = "0.2.0"
+version = "0.3.0"
 description = "A LIVE workspace listing recently active claude/codex panes, with a live viewer of the selected one."
 min_herdr_version = "0.9.1"
 platforms = ["macos", "linux"]

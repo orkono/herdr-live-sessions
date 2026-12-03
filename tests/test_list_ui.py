@@ -86,6 +86,27 @@ class RenderTest(unittest.TestCase):
         self.assertLessEqual(len(render(rows, None, 80, 5, "err", 3)), 5)
 
 
+class WaitingRowsTest(unittest.TestCase):
+    def test_waiting_rows_come_first_without_time_limit(self):
+        active = [PaneActivity("b", 95.0)]
+        rows = build_rows(active, PANES, LABELS, None, 100.0, waiting=frozenset({"c"}))
+        self.assertEqual([r.pane_id for r in rows], ["c", "b"])
+        self.assertTrue(rows[0].waiting)
+        self.assertFalse(rows[1].waiting)
+
+    def test_waiting_and_active_pane_listed_once(self):
+        active = [PaneActivity("b", 95.0)]
+        rows = build_rows(active, PANES, LABELS, None, 100.0, waiting=frozenset({"b"}))
+        self.assertEqual([r.pane_id for r in rows], ["b"])
+        self.assertTrue(rows[0].waiting)
+
+    def test_header_counts_waiting_separately(self):
+        rows = [Row("a", "WS", "t", "claude", "5s", True, waiting=True), _row("b")]
+        lines = render(rows, None, 80, 10, None, 3)
+        self.assertEqual(lines[0], "LIVE \u00b7 1 waiting \u00b7 1 active")
+        self.assertIn("?", lines[1].split(" ")[0])
+
+
 class DrawTextTest(unittest.TestCase):
     def test_full_width_row_not_followed_by_erase(self):
         out = draw_text(["x" * 20, "short"], 20)
@@ -171,3 +192,12 @@ class HandleInputTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScanWaitingTest(unittest.TestCase):
+    def test_scan_marks_question_screen_as_waiting(self):
+        config = Config(2.0, 180.0, 0.5, ("claude",))
+        client = FakeClient()
+        client.text = "Pick one\n\u276f 1. Yes\n  2. No\n\nEnter to select \u00b7 Esc to cancel\n"
+        rows, _ = scan(client, ActivityTracker(180), config, None, None, 0.0)
+        self.assertEqual(sorted(r.pane_id for r in rows if r.waiting), ["a", "b"])

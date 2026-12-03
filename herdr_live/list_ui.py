@@ -17,10 +17,12 @@ from herdr_live.ansi import clip, display_width
 from herdr_live.config import Config, load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin, filter_agent_panes
 from herdr_live.state import config_path, read_selected, state_dir, write_selected
+from herdr_live.waiting import is_waiting
 
 _CLICK = re.compile(rb"\x1b\[<0;(\d+);(\d+)M")
 _REVERSE = "\x1b[7m"
 _RESET = "\x1b[0m"
+_WAITING_MARK = "\x1b[33m?\x1b[39m"
 _ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h"
 _LEAVE_SCREEN = "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l"
 _KEY_UP = b"\x1b[A"
@@ -35,9 +37,10 @@ class Row:
     agent: str
     age: str
     active: bool
+    waiting: bool = False
 
 
-def _make_row(pane_id, pane, ws_labels, age, active) -> Row:
+def _make_row(pane_id, pane, ws_labels, age, active, waiting=False) -> Row:
     ws_id = pane.get("workspace_id", "")
     return Row(
         pane_id=pane_id,
@@ -46,6 +49,7 @@ def _make_row(pane_id, pane, ws_labels, age, active) -> Row:
         agent=(pane.get("agent_session") or {}).get("agent", ""),
         age=age,
         active=active,
+        waiting=waiting,
     )
 
 
@@ -55,12 +59,23 @@ def build_rows(
     ws_labels: dict[str, str],
     selected: str | None,
     now: float,
+    waiting: frozenset[str] = frozenset(),
+    changed_at: dict[str, float] | None = None,
 ) -> list[Row]:
+    """Waiting panes first (no time limit), then recently active ones."""
+    changed_at = changed_at or {}
     rows = [
+        _make_row(pid, panes[pid], ws_labels,
+                  format_age(now - changed_at[pid]) if pid in changed_at else "-",
+                  True, waiting=True)
+        for pid in sorted(waiting, key=lambda p: -changed_at.get(p, 0.0))
+        if pid in panes
+    ]
+    rows += [
         _make_row(a.pane_id, panes[a.pane_id], ws_labels,
                   format_age(now - a.last_change), True)
         for a in active
-        if a.pane_id in panes
+        if a.pane_id in panes and a.pane_id not in waiting
     ]
     if selected in panes and selected not in {r.pane_id for r in rows}:
         rows.append(_make_row(selected, panes[selected], ws_labels, "-", False))
@@ -68,7 +83,7 @@ def build_rows(
 
 
 def _row_line(row: Row, selected: str | None) -> str:
-    marker = "●" if row.active else "○"
+    marker = _WAITING_MARK if row.waiting else ("●" if row.active else "○")
     text = f"{marker} {row.workspace} {row.title} {row.agent} {row.age}"
     return f"{_REVERSE}{text}{_RESET}" if row.pane_id == selected else text
 
@@ -81,7 +96,7 @@ def render(
     error: str | None,
     window_minutes: int,
 ) -> list[str]:
-    lines = [f"LIVE · {sum(r.active for r in rows)} active"]
+    lines = [_header(rows)]
     if rows:
         lines += [_row_line(r, selected) for r in rows]
     else:
@@ -89,6 +104,13 @@ def render(
     if error:
         lines = lines[: max(height - 1, 1)] + ["! " + error]
     return [clip(ln, width) for ln in lines[:height]]
+
+
+def _header(rows: list[Row]) -> str:
+    waiting = sum(r.waiting for r in rows)
+    active = sum(r.active and not r.waiting for r in rows)
+    prefix = f"LIVE · {waiting} waiting · " if waiting else "LIVE · "
+    return f"{prefix}{active} active"
 
 
 def parse_click(data: bytes) -> int | None:
@@ -130,7 +152,18 @@ def scan(
             failed.add(pane["pane_id"])
     tracker.update(contents, now, keep=frozenset(failed))
     by_id = {p["pane_id"]: p for p in panes}
-    return build_rows(tracker.active(now), by_id, labels, selected, now), len(failed)
+    waiting = _waiting_ids(panes, contents)
+    changed_at = {pid: t for pid in waiting if (t := tracker.last_change(pid)) is not None}
+    rows = build_rows(tracker.active(now), by_id, labels, selected, now,
+                      waiting=waiting, changed_at=changed_at)
+    return rows, len(failed)
+
+
+def _waiting_ids(panes: list[dict], contents: dict[str, str]) -> frozenset[str]:
+    """Panes Herdr reports as blocked, or whose screen shows a choice dialog."""
+    blocked = {p["pane_id"] for p in panes if p.get("agent_status") == "blocked"}
+    dialogs = {pid for pid, text in contents.items() if is_waiting(text)}
+    return frozenset(blocked | dialogs)
 
 
 def _move(state: UiState, step: int) -> str | None:
