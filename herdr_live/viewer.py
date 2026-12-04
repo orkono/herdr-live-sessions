@@ -37,21 +37,22 @@ def _erase_tail(line: str, width: int) -> str:
     return line if display_width(line) >= width else line + _ERASE_EOL
 
 
-def _header_line(header: str, width: int, button: str | None) -> str:
-    """Reverse-video header; with a button, pad the header and put it at the right."""
+def _header_lines(header: str, width: int, button: str | None) -> list[str]:
+    """Reverse-video top bar: the header, then, with a button, a second row
+    that starts with the button."""
+    head = clip(header, width)
+    first = f"\x1b[7m{head}{' ' * (width - display_width(head))}\x1b[0m"
     bw = display_width(button) if button else 0
     if not button or width <= bw:
-        return _erase_tail(f"\x1b[7m{clip(header, width)}\x1b[0m", width)
-    head = clip(header, width - bw - 1)
-    pad = " " * (width - bw - display_width(head))
-    return f"\x1b[7m{head}{pad}\x1b[0m{_BUTTON_STYLE}{button}\x1b[0m"
+        return [first]
+    return [first, f"{_BUTTON_STYLE}{button}\x1b[0m\x1b[7m{' ' * (width - bw)}\x1b[0m"]
 
 
 def frame(header: str, body: str | None, message: str | None,
           width: int, height: int, button: str | None = None) -> str:
     """Build one full redraw: reverse-video header, then the bottom of body."""
-    lines = [_header_line(header, width, button)]
-    room = max(height - 1, 0)
+    lines = _header_lines(header, width, button)
+    room = max(height - len(lines), 0)
     if body is None:
         shown = [clip(message or "", width)] if room else []
     else:
@@ -102,12 +103,12 @@ class _HeaderCache:
 
 
 def button_clicked(token: bytes, width: int) -> bool:
-    """True for a left press on the header row inside the button."""
+    """True for a left press on the button (second top-bar row, left end)."""
     match = _PRESS.fullmatch(token)
     if not match or width <= display_width(BUTTON):
         return False
     column, row = int(match.group(1)), int(match.group(2))
-    return row == 1 and column > width - display_width(BUTTON)
+    return row == 2 and column <= display_width(BUTTON)
 
 
 def wants_jump(data: bytes, width: int) -> bool:

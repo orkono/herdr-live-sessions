@@ -106,7 +106,7 @@ def live_screen(rows: list[Row], selected: str, header: str, body: str,
     left = render(rows, selected, LIST_WIDTH, HEIGHT, None, 3)
     right = frame_lines(frame(header, body, None, VIEW_WIDTH, HEIGHT, BUTTON))
     if pressed:
-        right[0] = right[0].replace("\x1b[0;1;30;43m", "\x1b[0;1;97;41m")
+        right[1] = right[1].replace("\x1b[0;1;30;43m", "\x1b[0;1;97;41m")
     return compose([(sidebar("LIVE"), SIDEBAR), (left, LIST_WIDTH), (right, VIEW_WIDTH)])
 
 

@@ -35,18 +35,21 @@ class FrameTests(unittest.TestCase):
         self.assertFalse(lines[1].endswith("\x1b[K"))
         self.assertTrue(lines[2].endswith("\x1b[K"))
 
-    def test_button_sits_at_right_end_of_header(self):
-        out = frame("w1 · title", "a", None, 40, 10, BUTTON)
-        header = out[len("\x1b[H"):].split("\r\n")[0]
-        self.assertEqual(display_width(header), 40)
-        self.assertTrue(header.endswith(BUTTON + "\x1b[0m"))
-        self.assertIn("w1 · title", header)
+    def _lines(self, out):
+        return out[len("\x1b[H"):-len("\x1b[J")].split("\r\n")
 
-    def test_long_header_is_clipped_before_button(self):
-        out = frame("h" * 100, "a", None, 40, 10, BUTTON)
-        header = out[len("\x1b[H"):].split("\r\n")[0]
-        self.assertEqual(display_width(header), 40)
-        self.assertIn(BUTTON, header)
+    def test_button_on_second_bar_row_at_left(self):
+        lines = self._lines(frame("w1 · title", "a\nb", None, 40, 10, BUTTON))
+        self.assertIn("w1 · title", lines[0])
+        self.assertEqual(display_width(lines[0]), 40)
+        self.assertTrue(lines[1].startswith("\x1b[0;1;30;43m" + BUTTON))
+        self.assertEqual(display_width(lines[1]), 40)
+        self.assertEqual(lines[2:], ["a\x1b[K", "b\x1b[K"])
+
+    def test_long_header_keeps_full_width_and_button(self):
+        lines = self._lines(frame("h" * 100, "a", None, 40, 10, BUTTON))
+        self.assertEqual(display_width(lines[0]), 40)
+        self.assertIn(BUTTON, lines[1])
 
     def test_button_dropped_when_too_narrow(self):
         out = frame("hdr", "a", None, len(BUTTON), 10, BUTTON)
@@ -128,19 +131,20 @@ if __name__ == "__main__":
 
 class ButtonClickTest(unittest.TestCase):
     def test_click_on_button(self):
-        self.assertTrue(button_clicked(b"\x1b[<0;40;1M", 40))
-        self.assertTrue(button_clicked(f"\x1b[<0;{40 - len(BUTTON) + 1};1M".encode(), 40))
+        self.assertTrue(button_clicked(b"\x1b[<0;1;2M", 40))
+        self.assertTrue(button_clicked(f"\x1b[<0;{len(BUTTON)};2M".encode(), 40))
 
-    def test_click_left_of_button_or_below_header(self):
-        self.assertFalse(button_clicked(f"\x1b[<0;{40 - len(BUTTON)};1M".encode(), 40))
-        self.assertFalse(button_clicked(b"\x1b[<0;40;2M", 40))
+    def test_click_beside_button_or_on_other_rows(self):
+        self.assertFalse(button_clicked(f"\x1b[<0;{len(BUTTON) + 1};2M".encode(), 40))
+        self.assertFalse(button_clicked(b"\x1b[<0;3;1M", 40))
+        self.assertFalse(button_clicked(b"\x1b[<0;3;3M", 40))
 
     def test_release_and_wheel_ignored(self):
-        self.assertFalse(button_clicked(b"\x1b[<0;40;1m", 40))
-        self.assertFalse(button_clicked(b"\x1b[<64;40;1M", 40))
+        self.assertFalse(button_clicked(b"\x1b[<0;3;2m", 40))
+        self.assertFalse(button_clicked(b"\x1b[<64;3;2M", 40))
 
     def test_wants_jump(self):
         self.assertTrue(wants_jump(b"g", 40))
-        self.assertTrue(wants_jump(b"\x1b[<0;40;1M\x1b[<0;40;1m", 40))
-        self.assertFalse(wants_jump(b"\x1b[<0;3;1M", 40))
+        self.assertTrue(wants_jump(b"\x1b[<0;3;2M\x1b[<0;3;2m", 40))
+        self.assertFalse(wants_jump(b"\x1b[<0;30;2M", 40))
         self.assertFalse(wants_jump(b"x", 40))

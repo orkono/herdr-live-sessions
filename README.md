@@ -16,7 +16,7 @@ leaving it:
   newest first, across all workspaces. Click a row (or use the arrow keys and
   Enter) to select it.
 - **Right pane (~65 %):** a live, read-only view of the selected pane, refreshed
-  twice a second. The `[ go to tab ]` button in its header switches Herdr to
+  twice a second. The `[ go to tab ]` button on the second row of its top bar switches Herdr to
   that session's workspace and tab.
 
 It only reads other panes (`herdr pane list`, `herdr pane read`); it never sends
