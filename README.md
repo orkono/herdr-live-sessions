@@ -4,6 +4,8 @@
 
 **Every busy agent session, one click away.**
 
+<p align="center"><img src="assets/demo.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
+
 You run many Claude Code and Codex sessions across Herdr workspaces. This
 [Herdr](https://herdr.dev) plugin adds a workspace labelled `LIVE` that shows
 which of them are working right now and lets you watch any one of them without
@@ -14,10 +16,25 @@ leaving it:
   newest first, across all workspaces. Click a row (or use the arrow keys and
   Enter) to select it.
 - **Right pane (~65 %):** a live, read-only view of the selected pane, refreshed
-  twice a second.
+  twice a second. The `[ go to tab ]` button in its header switches Herdr to
+  that session's workspace and tab.
 
 It only reads other panes (`herdr pane list`, `herdr pane read`); it never sends
-input to, focuses, resizes or moves them. Python 3.11+ standard library only.
+input to, resizes or moves them, and it changes focus only when you ask it to.
+Python 3.11+ standard library only.
+
+## Keys
+
+| Where       | Key / mouse              | Action                                      |
+|-------------|--------------------------|---------------------------------------------|
+| List        | click, `↑` `↓` + `Enter` | Show the session in the viewer              |
+| List        | `g`                      | Go to the highlighted session's tab         |
+| Viewer      | click `[ go to tab ]`, `g` | Go to the shown session's tab             |
+| Both        | `q`                      | Quit that pane (`open` starts it again)     |
+
+Going to a session runs `herdr workspace focus` and then `herdr tab focus`.
+Herdr has no command to focus one particular pane, so in a tab with several
+panes the one that was focused there last stays focused.
 
 ## Install
 
@@ -110,4 +127,11 @@ against `ps` as a fallback.
 
 ```sh
 python3 -m unittest discover -s tests -v
+```
+
+The demo GIF is drawn by the plugin's own rendering code with made-up sessions:
+
+```sh
+python3 scripts/make_demo.py /tmp/demo.cast
+agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo.gif
 ```
