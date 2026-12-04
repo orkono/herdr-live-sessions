@@ -99,6 +99,10 @@ class EnsureLiveWorkspaceTest(unittest.TestCase):
         self.assertEqual([r[2] for r in runs], ["wN:p1", "wN:p2"])
         self.assertTrue(runs[0][3].endswith(f"{RUN_PY} list"))
         self.assertTrue(runs[1][3].endswith(f"{RUN_PY} viewer"))
+        clears = client.commands("pane", "send-keys")
+        self.assertEqual(clears, [("pane", "send-keys", "wN:p1", "ctrl+u"),
+                                  ("pane", "send-keys", "wN:p2", "ctrl+u")])
+        self.assertLess(client.calls.index(clears[1]), client.calls.index(runs[1]))
         self.assertEqual((self.dir / "live_workspace").read_text(), "wN")
         stored = json.loads((self.dir / "live_panes.json").read_text())
         self.assertEqual(stored, {"list": "wN:p1", "viewer": "wN:p2"})

@@ -133,6 +133,9 @@ def pane_command(run_py: Path, role: str, state_dir: Path) -> str:
 
 def _start(client: HerdrClient, panes: dict, run_py: Path, state_dir: Path) -> None:
     for role, pane in panes.items():
+        # Keys typed into the pane while its role was not reading input sit in
+        # the shell's line buffer and would be prepended to the command.
+        client.run("pane", "send-keys", pane, "ctrl+u")
         client.run("pane", "run", pane, pane_command(run_py, role, state_dir))
 
 
