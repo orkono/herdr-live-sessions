@@ -4,7 +4,7 @@
 
 **Every busy agent session, one click away.**
 
-<p align="center"><img src="assets/demo.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
+<p align="center"><img src="assets/demo-v0.4.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
 
 You run many Claude Code and Codex sessions across Herdr workspaces. This
 [Herdr](https://herdr.dev) plugin adds a workspace labelled `LIVE` that shows
@@ -133,5 +133,5 @@ The demo GIF is drawn by the plugin's own rendering code with made-up sessions:
 
 ```sh
 python3 scripts/make_demo.py /tmp/demo.cast
-agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo.gif
+agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo-v0.4.gif
 ```

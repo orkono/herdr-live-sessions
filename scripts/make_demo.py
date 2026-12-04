@@ -3,7 +3,7 @@
 All sessions, workspaces and screens are made up. Run from the repository root:
 
     python3 scripts/make_demo.py /tmp/demo.cast
-    agg --font-size 16 /tmp/demo.cast assets/demo.gif
+    agg --font-size 16 /tmp/demo.cast assets/demo-v0.4.gif
 """
 from __future__ import annotations
 
