@@ -1,19 +1,31 @@
 """Right pane of herdr-live: redraws the selected pane's colour screen."""
 from __future__ import annotations
 
+import os
+import re
+import select
 import shutil
 import signal
 import sys
+import termios
 import time
+import tty
 from pathlib import Path
 
 from herdr_live.ansi import clip, display_width
 from herdr_live.config import load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin
+from herdr_live.jump import go_to_pane
 from herdr_live.state import config_path, read_selected, state_dir
 
-_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l"
-_LEAVE_SCREEN = "\x1b[?7h\x1b[?25h\x1b[?1049l"
+_ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h"
+_LEAVE_SCREEN = "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l"
+# Clickable button at the right end of the header; `g` does the same.
+BUTTON = "[ go to tab ]"
+_BUTTON_STYLE = "\x1b[0;1;30;43m"
+_NOTICE_TTL = 4.0
+_PRESS = re.compile(rb"\x1b\[<0;(\d+);(\d+)M")
+_TOKEN = re.compile(rb"\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-?]*[ -/]*[@-~]|.", re.DOTALL)
 _ERASE_EOL = "\x1b[K"
 _HEADER_TTL = 5.0
 _NO_SELECTION = "Select a session on the left"
@@ -25,11 +37,20 @@ def _erase_tail(line: str, width: int) -> str:
     return line if display_width(line) >= width else line + _ERASE_EOL
 
 
+def _header_line(header: str, width: int, button: str | None) -> str:
+    """Reverse-video header; with a button, pad the header and put it at the right."""
+    bw = display_width(button) if button else 0
+    if not button or width <= bw:
+        return _erase_tail(f"\x1b[7m{clip(header, width)}\x1b[0m", width)
+    head = clip(header, width - bw - 1)
+    pad = " " * (width - bw - display_width(head))
+    return f"\x1b[7m{head}{pad}\x1b[0m{_BUTTON_STYLE}{button}\x1b[0m"
+
+
 def frame(header: str, body: str | None, message: str | None,
-          width: int, height: int) -> str:
+          width: int, height: int, button: str | None = None) -> str:
     """Build one full redraw: reverse-video header, then the bottom of body."""
-    head = clip(header, width)
-    lines = [_erase_tail(f"\x1b[7m{head}\x1b[0m", width)]
+    lines = [_header_line(header, width, button)]
     room = max(height - 1, 0)
     if body is None:
         shown = [clip(message or "", width)] if room else []
@@ -80,14 +101,30 @@ class _HeaderCache:
         return self._text
 
 
+def button_clicked(token: bytes, width: int) -> bool:
+    """True for a left press on the header row inside the button."""
+    match = _PRESS.fullmatch(token)
+    if not match or width <= display_width(BUTTON):
+        return False
+    column, row = int(match.group(1)), int(match.group(2))
+    return row == 1 and column > width - display_width(BUTTON)
+
+
+def wants_jump(data: bytes, width: int) -> bool:
+    """True if an input chunk holds a `g` key or a click on the button."""
+    return any(t in (b"g", b"G") or button_clicked(t, width)
+               for t in (m.group() for m in _TOKEN.finditer(data)))
+
+
 def render_frame(client: HerdrClient, cache: _HeaderCache,
-                 selected: str | None, now: float) -> str:
+                 selected: str | None, now: float, notice: str | None = None) -> str:
     """Produce the frame for the current selection and terminal size."""
     size = shutil.get_terminal_size()
     if selected is None:
         return frame("LIVE", None, _NO_SELECTION, size.columns, size.lines)
     body, message = _read_or_message(client, selected)
-    return frame(cache.get(selected, now), body, message, size.columns, size.lines)
+    header = notice or cache.get(selected, now)
+    return frame(header, body, message, size.columns, size.lines, BUTTON)
 
 
 def _safe_selected(directory: Path) -> tuple[str | None, str | None]:
@@ -102,6 +139,45 @@ def _raise_exit(signum, _frame) -> None:
     raise SystemExit(0)
 
 
+def _next_frame(client, cache, directory, notice) -> str:
+    try:
+        selected, problem = _safe_selected(directory)
+        if problem:
+            size = shutil.get_terminal_size()
+            return frame("LIVE", None, problem, size.columns, size.lines)
+        return render_frame(client, cache, selected, time.time(), notice)
+    except HerdrError as exc:
+        size = shutil.get_terminal_size()
+        return frame("LIVE", None, f"! {exc}", size.columns, size.lines)
+
+
+def _jump(client: HerdrClient, directory: Path) -> str | None:
+    """Go to the selected pane's tab; returns a notice to show, or None."""
+    selected, problem = _safe_selected(directory)
+    if problem or selected is None:
+        return problem
+    error = go_to_pane(client, selected)
+    return f"! {error}" if error else None
+
+
+def _loop(client, cache, directory, interval: float) -> None:
+    fd = sys.stdin.fileno()
+    notice, notice_until = None, 0.0
+    while True:
+        if notice and time.time() >= notice_until:
+            notice = None
+        sys.stdout.write(_next_frame(client, cache, directory, notice))
+        sys.stdout.flush()
+        ready, _, _ = select.select([fd], [], [], interval)
+        if ready:
+            data = os.read(fd, 1024)
+            if data in (b"q", b"Q"):
+                return
+            if wants_jump(data, shutil.get_terminal_size().columns):
+                notice = _jump(client, directory)
+                notice_until = time.time() + _NOTICE_TTL
+
+
 def main() -> None:
     config = load_config(config_path())
     directory = state_dir()
@@ -109,24 +185,15 @@ def main() -> None:
     cache = _HeaderCache(client)
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, _raise_exit)
+    fd = sys.stdin.fileno()
+    saved = termios.tcgetattr(fd)
     try:
+        tty.setcbreak(fd)
         sys.stdout.write(_ENTER_SCREEN)
-        while True:
-            try:
-                selected, problem = _safe_selected(directory)
-                if problem:
-                    size = shutil.get_terminal_size()
-                    out = frame("LIVE", None, problem, size.columns, size.lines)
-                else:
-                    out = render_frame(client, cache, selected, time.time())
-            except HerdrError as exc:
-                size = shutil.get_terminal_size()
-                out = frame("LIVE", None, f"! {exc}", size.columns, size.lines)
-            sys.stdout.write(out)
-            sys.stdout.flush()
-            time.sleep(config.viewer_interval)
+        _loop(client, cache, directory, config.viewer_interval)
     except KeyboardInterrupt:
         pass
     finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
         sys.stdout.write(_LEAVE_SCREEN)
         sys.stdout.flush()

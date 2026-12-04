@@ -10,12 +10,14 @@ import termios
 import time
 import tty
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 from herdr_live.activity import ActivityTracker, PaneActivity, format_age
 from herdr_live.ansi import clip, display_width
 from herdr_live.config import Config, load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin, filter_agent_panes
+from herdr_live.jump import go_to_pane
 from herdr_live.state import config_path, read_selected, state_dir, write_selected
 from herdr_live.waiting import is_waiting
 
@@ -178,10 +180,19 @@ def _move(state: UiState, step: int) -> str | None:
 _TOKEN = re.compile(rb"\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-?]*[ -/]*[@-~]|.", re.DOTALL)
 
 
-def _apply_token(token: bytes, state: UiState, directory: Path) -> bool:
+Jump = Callable[[str], "str | None"]
+
+
+def _apply_token(token: bytes, state: UiState, directory: Path,
+                 jump: Jump | None) -> bool:
     """Apply one input token. Returns True to quit."""
     if token in (b"q", b"Q"):
         return True
+    if token in (b"g", b"G"):
+        if state.selected and jump is not None:
+            write_selected(directory, state.selected)
+            state.error = jump(state.selected)
+        return False
     if token == _KEY_UP:
         state.selected = _move(state, -1)
     elif token == _KEY_DOWN:
@@ -198,10 +209,15 @@ def _apply_token(token: bytes, state: UiState, directory: Path) -> bool:
     return False
 
 
-def handle_input(data: bytes, state: UiState, directory: Path) -> bool:
-    """Apply every event in an input chunk in order. Returns True to quit."""
+def handle_input(data: bytes, state: UiState, directory: Path,
+                 jump: Jump | None = None) -> bool:
+    """Apply every event in an input chunk in order. Returns True to quit.
+
+    `jump(pane_id)` switches Herdr to the pane's tab (the `g` key) and returns
+    an error message or None.
+    """
     for match in _TOKEN.finditer(data):
-        if _apply_token(match.group(), state, directory):
+        if _apply_token(match.group(), state, directory, jump):
             return True
     return False
 
@@ -238,7 +254,8 @@ def _loop(client, tracker, config, directory, state) -> None:
             _draw(state, config)
         ready, _, _ = select.select([fd], [], [], max(0.0, next_scan - time.time()))
         if ready:
-            if handle_input(os.read(fd, 1024), state, directory):
+            if handle_input(os.read(fd, 1024), state, directory,
+                            lambda pid: go_to_pane(client, pid)):
                 return
             _draw(state, config)
 

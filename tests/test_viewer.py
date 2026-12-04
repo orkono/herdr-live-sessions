@@ -4,7 +4,9 @@ from unittest import mock
 
 from herdr_live.ansi import display_width
 from herdr_live.herdr import HerdrError
-from herdr_live.viewer import _HeaderCache, _read_or_message, _safe_selected, frame
+from herdr_live.viewer import (
+    BUTTON, _HeaderCache, _read_or_message, _safe_selected, button_clicked, frame, wants_jump,
+)
 
 
 class FrameTests(unittest.TestCase):
@@ -32,6 +34,23 @@ class FrameTests(unittest.TestCase):
         lines = out[len("\x1b[H"):-len("\x1b[J")].split("\r\n")
         self.assertFalse(lines[1].endswith("\x1b[K"))
         self.assertTrue(lines[2].endswith("\x1b[K"))
+
+    def test_button_sits_at_right_end_of_header(self):
+        out = frame("w1 · title", "a", None, 40, 10, BUTTON)
+        header = out[len("\x1b[H"):].split("\r\n")[0]
+        self.assertEqual(display_width(header), 40)
+        self.assertTrue(header.endswith(BUTTON + "\x1b[0m"))
+        self.assertIn("w1 · title", header)
+
+    def test_long_header_is_clipped_before_button(self):
+        out = frame("h" * 100, "a", None, 40, 10, BUTTON)
+        header = out[len("\x1b[H"):].split("\r\n")[0]
+        self.assertEqual(display_width(header), 40)
+        self.assertIn(BUTTON, header)
+
+    def test_button_dropped_when_too_narrow(self):
+        out = frame("hdr", "a", None, len(BUTTON), 10, BUTTON)
+        self.assertNotIn(BUTTON, out)
 
     def test_full_width_header_not_followed_by_erase(self):
         out = frame("h" * 100, "a", None, 40, 10)
@@ -105,3 +124,23 @@ class SafeSelectedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ButtonClickTest(unittest.TestCase):
+    def test_click_on_button(self):
+        self.assertTrue(button_clicked(b"\x1b[<0;40;1M", 40))
+        self.assertTrue(button_clicked(f"\x1b[<0;{40 - len(BUTTON) + 1};1M".encode(), 40))
+
+    def test_click_left_of_button_or_below_header(self):
+        self.assertFalse(button_clicked(f"\x1b[<0;{40 - len(BUTTON)};1M".encode(), 40))
+        self.assertFalse(button_clicked(b"\x1b[<0;40;2M", 40))
+
+    def test_release_and_wheel_ignored(self):
+        self.assertFalse(button_clicked(b"\x1b[<0;40;1m", 40))
+        self.assertFalse(button_clicked(b"\x1b[<64;40;1M", 40))
+
+    def test_wants_jump(self):
+        self.assertTrue(wants_jump(b"g", 40))
+        self.assertTrue(wants_jump(b"\x1b[<0;40;1M\x1b[<0;40;1m", 40))
+        self.assertFalse(wants_jump(b"\x1b[<0;3;1M", 40))
+        self.assertFalse(wants_jump(b"x", 40))

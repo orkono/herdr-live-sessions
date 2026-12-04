@@ -189,6 +189,24 @@ class HandleInputTest(unittest.TestCase):
         handle_input(b"\x1b[B\r", self.state, self.dir)
         self.assertEqual(read_selected(self.dir), "b")
 
+    def test_g_jumps_to_highlighted_pane(self):
+        jumped = []
+        handle_input(b"\x1b[Bg", self.state, self.dir,
+                     lambda pid: jumped.append(pid) or None)
+        self.assertEqual(jumped, ["b"])
+        self.assertEqual(read_selected(self.dir), "b")
+        self.assertIsNone(self.state.error)
+
+    def test_g_shows_jump_error(self):
+        handle_input(b"g", self.state, self.dir, lambda pid: "Pane closed: a")
+        self.assertEqual(self.state.error, "Pane closed: a")
+
+    def test_g_without_selection_does_nothing(self):
+        state = UiState(rows=[], selected=None)
+        jumped = []
+        handle_input(b"g", state, self.dir, jumped.append)
+        self.assertEqual(jumped, [])
+
 
 if __name__ == "__main__":
     unittest.main()
