@@ -255,3 +255,33 @@ class ScanWaitingTest(unittest.TestCase):
         client.text = "Pick one\n\u276f 1. Yes\n  2. No\n\nEnter to select \u00b7 Esc to cancel\n"
         rows, _ = scan(client, ActivityTracker(180), config, None, None, 0.0)
         self.assertEqual(sorted(r.pane_id for r in rows if r.waiting), ["a", "b"])
+
+
+class FakeDetector:
+    def __init__(self, kinds):
+        self._kinds = kinds
+        self.asked = None
+
+    def kinds(self, pane_ids):
+        self.asked = pane_ids
+        return self._kinds
+
+
+class ScanDetectorTest(unittest.TestCase):
+    def test_detected_kind_overrides_herdr_label(self):
+        config = Config(2.0, 180.0, 0.5, ())
+        client = FakeClient()
+        client.text = "Pick one\n❯ 1. Yes\n\nEnter to select\n"
+        detector = FakeDetector({"b": "codex"})
+        rows, _ = scan(client, ActivityTracker(180), config, None, None, 0.0, detector)
+        agents = {r.pane_id: r.agent for r in rows}
+        self.assertEqual(agents, {"a": "claude", "b": "codex"})
+        self.assertEqual(detector.asked, ["a", "b"])
+
+    def test_detected_kind_is_filtered_by_config(self):
+        config = Config(2.0, 180.0, 0.5, ("claude",))
+        client = FakeClient()
+        client.text = "Pick one\n❯ 1. Yes\n\nEnter to select\n"
+        rows, _ = scan(client, ActivityTracker(180), config, None, None, 0.0,
+                       FakeDetector({"b": "codex"}))
+        self.assertEqual([r.pane_id for r in rows], ["a"])

@@ -37,6 +37,11 @@ class HerdrClientTests(unittest.TestCase):
         self.assertEqual(HerdrClient("herdr", r).list_tabs(), [{"tab_id": "wW:t1", "label": "api"}])
         self.assertEqual(r.calls[0], ["herdr", "tab", "list"])
 
+    def test_shell_pid(self):
+        r = FakeRunner('{"result":{"process_info":{"shell_pid":80905}}}')
+        self.assertEqual(HerdrClient("herdr", r).shell_pid("w1:p1"), 80905)
+        self.assertEqual(r.calls[0], ["herdr", "pane", "process-info", "--pane", "w1:p1"])
+
     def test_read_pane_args_and_raw_stdout(self):
         r = FakeRunner("not json \x1b[0m")
         out = HerdrClient("herdr", r).read_pane("w1:p1", "ansi")

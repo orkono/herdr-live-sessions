@@ -9,6 +9,8 @@ _NAMES = {
     "kilo": "Kilo", "hermes": "Hermes", "letta": "Letta", "qodercli": "Qoder",
     "mastracode": "Mastra", "agy": "Antigravity", "omp": "OMP", "maki": "Maki",
 }
+# Executable names of the agent kinds Herdr can start (`herdr agent start --kind`).
+KINDS = frozenset(_NAMES)
 # 256-colour foregrounds; kinds not listed use the default colour.
 _COLOURS = {
     "claude": 209, "codex": 44, "muse": 141, "gemini": 75, "opencode": 220,

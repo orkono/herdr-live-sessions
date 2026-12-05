@@ -55,6 +55,12 @@ class HerdrClient:
     def list_tabs(self) -> list[dict]:
         return self.run("tab", "list").get("result", {}).get("tabs", [])
 
+    def shell_pid(self, pane_id: str) -> int | None:
+        """Pid of the pane's shell process."""
+        info = self.run("pane", "process-info", "--pane", pane_id)
+        pid = info.get("result", {}).get("process_info", {}).get("shell_pid")
+        return pid if isinstance(pid, int) else None
+
     def process_cmdlines(self, pane_id: str) -> list[str]:
         """Command lines of the pane's foreground processes."""
         info = self.run("pane", "process-info", "--pane", pane_id)

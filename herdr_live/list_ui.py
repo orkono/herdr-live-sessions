@@ -19,6 +19,7 @@ from herdr_live.cards import Row, render, row_at
 from herdr_live.config import Config, load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin, filter_agent_panes
 from herdr_live.jump import go_to_pane
+from herdr_live.procs import AgentDetector, with_detected_agents
 from herdr_live.state import config_path, read_selected, state_dir, write_selected
 from herdr_live.waiting import is_waiting
 
@@ -101,9 +102,13 @@ def scan(
     exclude_workspace: str | None,
     selected: str | None,
     now: float,
+    detector: AgentDetector | None = None,
 ) -> tuple[list[Row], int]:
     """Poll herdr once, update the tracker; return (rows, failed read count)."""
-    panes = filter_agent_panes(client.list_panes(), config.agents, exclude_workspace)
+    listed = [p for p in client.list_panes() if p.get("workspace_id") != exclude_workspace]
+    if detector is not None:
+        listed = with_detected_agents(listed, detector.kinds([p["pane_id"] for p in listed]))
+    panes = filter_agent_panes(listed, config.agents, exclude_workspace)
     labels = {w["workspace_id"]: w.get("label", "") for w in client.list_workspaces()}
     tabs = {t["tab_id"]: t.get("label", "") for t in client.list_tabs() if "tab_id" in t}
     contents: dict[str, str] = {}
@@ -203,13 +208,15 @@ def _draw(state: UiState, config: Config) -> None:
 
 def _loop(client, tracker, config, directory, state) -> None:
     fd = sys.stdin.fileno()
+    detector = AgentDetector(client)
     next_scan = 0.0
     while True:
         now = time.time()
         if now >= next_scan:
             try:
                 state.rows, failed = scan(client, tracker, config,
-                                          _live_workspace(directory), state.selected, now)
+                                          _live_workspace(directory), state.selected, now,
+                                          detector)
                 state.error = f"{failed} pane reads failed" if failed else None
             except HerdrError as exc:
                 state.error = str(exc)

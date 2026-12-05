@@ -119,6 +119,13 @@ State lives in `HERDR_PLUGIN_STATE_DIR`:
   excluded from the list
 - `list.pid.json`, `viewer.pid.json` — pid and pane of each running role
 
+The agent on each card comes from the pane's process tree: the plugin asks
+Herdr for the pane's shell pid once (`herdr pane process-info`) and finds the
+first known agent executable below it in one `ps` listing per scan. Herdr's own
+label is only a fallback, because it can be stale (a pane that ran Codex and now
+runs Claude keeps the Codex session) and misses agents behind an inner pty such
+as `atuin pty-proxy`, which this way are listed too.
+
 Whether a LIVE pane is already running its role is decided by `herdr pane
 process-info`; when the shell runs inside an inner pty (for example
 `atuin pty-proxy`) that only shows the wrapper, so the pid files are checked
