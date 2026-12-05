@@ -1,7 +1,7 @@
 id = "orkono.herdr-live-sessions"
 name = "herdr-live-sessions"
-version = "0.4.2"
-description = "A LIVE workspace listing claude/codex sessions that are busy or waiting for an answer, with a live viewer and a button to jump to the session's tab."
+version = "0.5.0"
+description = "A LIVE workspace listing AI agent sessions (Claude, Codex, Muse…) that are busy or waiting for an answer, with a live viewer and a button to jump to the session's tab."
 min_herdr_version = "0.9.1"
 platforms = ["macos", "linux"]
 

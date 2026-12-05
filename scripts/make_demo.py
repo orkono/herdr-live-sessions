@@ -3,7 +3,7 @@
 All sessions, workspaces and screens are made up. Run from the repository root:
 
     python3 scripts/make_demo.py /tmp/demo.cast
-    agg --font-size 16 /tmp/demo.cast assets/demo-v0.4.gif
+    agg --font-size 16 /tmp/demo.cast assets/demo-v0.5.gif
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ ORANGE, GREEN, CYAN, YELLOW = "\x1b[38;5;209m", "\x1b[32m", "\x1b[36m", "\x1b[33
 SESSIONS = {
     "w1:p1": ("api", "Add rate limiting", "claude"),
     "w2:p1": ("web", "Dark mode toggle", "codex"),
-    "w3:p2": ("docs", "Rewrite install guide", "claude"),
+    "w3:p2": ("docs", "Rewrite install guide", "muse"),
     "w4:p1": ("infra", "Upgrade Postgres", "claude"),
 }
 

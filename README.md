@@ -4,17 +4,18 @@
 
 **Every busy agent session, one click away.**
 
-<p align="center"><img src="assets/demo-v0.4.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
+<p align="center"><img src="assets/demo-v0.5.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
 
-You run many Claude Code and Codex sessions across Herdr workspaces. This
+You run many AI agent sessions (Claude Code, Codex, Muse…) across Herdr workspaces. This
 [Herdr](https://herdr.dev) plugin adds a workspace labelled `LIVE` that shows
 which of them are working right now and lets you watch any one of them without
 leaving it:
 
 - **Left pane (~35 %):** first the sessions **waiting for you** (marked `?`),
-  then the claude/codex panes whose screen changed in the last few minutes,
-  newest first, across all workspaces. Click a row (or use the arrow keys and
-  Enter) to select it.
+  then the agent panes whose screen changed in the last few minutes, newest
+  first, across all workspaces. Each session is a card: the agent (Claude,
+  Codex, Muse, Gemini… in its own colour), the workspace, the time since the
+  last change, and the title on the second line. Click a card to show it.
 - **Right pane (~65 %):** a live, read-only view of the selected pane, refreshed
   twice a second. The `[ go to tab ]` button on the second row of its top bar switches Herdr to
   that session's workspace and tab.
@@ -27,7 +28,8 @@ Python 3.11+ standard library only.
 
 | Where       | Key / mouse              | Action                                      |
 |-------------|--------------------------|---------------------------------------------|
-| List        | click, `↑` `↓` + `Enter` | Show the session in the viewer              |
+| List        | click, `Enter`           | Show the session in the viewer at once      |
+| List        | `↑` `↓`                  | Move; the viewer follows after 1.5 s on a card |
 | List        | `g`                      | Go to the highlighted session's tab         |
 | Viewer      | click `[ go to tab ]`, `g` | Go to the shown session's tab             |
 | Both        | `q`                      | Quit that pane (`open` starts it again)     |
@@ -98,7 +100,8 @@ Optional `config.toml` in the plugin config directory
 | `scan_interval`   | `2.0`                  | Seconds between scans of all agent panes        |
 | `active_window`   | `180`                  | Seconds since the last screen change to count as active |
 | `viewer_interval` | `0.5`                  | Seconds between viewer redraws                  |
-| `agents`          | `["claude", "codex"]`  | Agent kinds to watch                            |
+| `agents`          | `[]` (all)             | Agent kinds to watch, e.g. `["claude", "muse"]`; empty watches every kind Herdr recognises |
+| `preview_delay`   | `1.5`                  | Seconds the arrow-key highlight rests on a card before the viewer follows |
 
 ## How it works
 
@@ -133,5 +136,5 @@ The demo GIF is drawn by the plugin's own rendering code with made-up sessions:
 
 ```sh
 python3 scripts/make_demo.py /tmp/demo.cast
-agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo-v0.4.gif
+agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo-v0.5.gif
 ```
