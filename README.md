@@ -28,8 +28,7 @@ Python 3.11+ standard library only.
 
 | Where       | Key / mouse              | Action                                      |
 |-------------|--------------------------|---------------------------------------------|
-| List        | click, `Enter`           | Show the session in the viewer at once      |
-| List        | `↑` `↓`                  | Move; the viewer follows after 1.5 s on a card |
+| List        | click, `↑` `↓` + `Enter` | Show the session in the viewer              |
 | List        | `g`                      | Go to the highlighted session's tab         |
 | Viewer      | click `[ go to tab ]`, `g` | Go to the shown session's tab             |
 | Both        | `q`                      | Quit that pane (`open` starts it again)     |
@@ -101,7 +100,6 @@ Optional `config.toml` in the plugin config directory
 | `active_window`   | `180`                  | Seconds since the last screen change to count as active |
 | `viewer_interval` | `0.5`                  | Seconds between viewer redraws                  |
 | `agents`          | `[]` (all)             | Agent kinds to watch, e.g. `["claude", "muse"]`; empty watches every kind Herdr recognises |
-| `preview_delay`   | `1.5`                  | Seconds the arrow-key highlight rests on a card before the viewer follows |
 
 ## How it works
 

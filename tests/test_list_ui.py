@@ -5,8 +5,7 @@ from pathlib import Path
 from herdr_live.activity import PaneActivity
 from herdr_live.ansi import display_width
 from herdr_live.list_ui import (
-    Row, UiState, apply_preview, build_rows, draw_text, handle_input, parse_click,
-    preview_wait, render, scan,
+    Row, UiState, build_rows, draw_text, handle_input, parse_click, render, scan,
 )
 from herdr_live.activity import ActivityTracker
 from herdr_live.config import Config
@@ -209,29 +208,10 @@ class HandleInputTest(unittest.TestCase):
         handle_input(b"\x1b[<0;5;8M", self.state, self.dir)
         self.assertEqual(self.state.selected, "b")
 
-    def test_arrow_waits_before_viewer_follows(self):
-        handle_input(b"\x1b[B", self.state, self.dir, now=10.0)
+    def test_arrows_move_highlight_without_showing(self):
+        handle_input(b"\x1b[B", self.state, self.dir)
         self.assertEqual(self.state.selected, "b")
         self.assertIsNone(read_selected(self.dir))
-        self.assertAlmostEqual(preview_wait(self.state, 11.0, 1.5), 0.5)
-        apply_preview(self.state, self.dir, 11.0, 1.5)
-        self.assertIsNone(read_selected(self.dir))
-        apply_preview(self.state, self.dir, 11.5, 1.5)
-        self.assertEqual(read_selected(self.dir), "b")
-        self.assertIsNone(preview_wait(self.state, 12.0, 1.5))
-
-    def test_each_arrow_restarts_the_wait(self):
-        handle_input(b"\x1b[B", self.state, self.dir, now=10.0)
-        handle_input(b"\x1b[B", self.state, self.dir, now=11.0)
-        apply_preview(self.state, self.dir, 12.0, 1.5)
-        self.assertIsNone(read_selected(self.dir))
-        apply_preview(self.state, self.dir, 12.5, 1.5)
-        self.assertEqual(read_selected(self.dir), "c")
-
-    def test_enter_shows_at_once_and_cancels_wait(self):
-        handle_input(b"\x1b[B\r", self.state, self.dir, now=10.0)
-        self.assertEqual(read_selected(self.dir), "b")
-        self.assertIsNone(preview_wait(self.state, 10.0, 1.5))
 
     def test_g_jumps_to_highlighted_pane(self):
         jumped = []

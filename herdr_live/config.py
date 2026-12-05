@@ -5,7 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-_FLOAT_KEYS = ("scan_interval", "active_window", "viewer_interval", "preview_delay")
+_FLOAT_KEYS = ("scan_interval", "active_window", "viewer_interval")
 
 
 @dataclass(frozen=True)
@@ -15,8 +15,6 @@ class Config:
     viewer_interval: float = 0.5
     # Empty means every agent kind Herdr recognises.
     agents: tuple[str, ...] = ()
-    # Seconds the arrow-key highlight must rest on a row before the viewer follows.
-    preview_delay: float = 1.5
 
 
 def load_config(path: Path) -> Config:

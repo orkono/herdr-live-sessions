@@ -81,8 +81,6 @@ class UiState:
     rows: list[Row]
     selected: str | None
     error: str | None = None
-    # time.monotonic() of the last arrow move not yet shown in the viewer.
-    moved_at: float | None = None
 
 
 def _live_workspace(directory: Path) -> str | None:
@@ -145,11 +143,10 @@ def _show(state: UiState, directory: Path) -> None:
     """Send the highlighted pane to the viewer now."""
     if state.selected:
         write_selected(directory, state.selected)
-    state.moved_at = None
 
 
 def _apply_token(token: bytes, state: UiState, directory: Path,
-                 jump: Jump | None, now: float) -> bool:
+                 jump: Jump | None) -> bool:
     """Apply one input token. Returns True to quit."""
     if token in (b"q", b"Q"):
         return True
@@ -159,7 +156,6 @@ def _apply_token(token: bytes, state: UiState, directory: Path,
             state.error = jump(state.selected)
     elif token in (_KEY_UP, _KEY_DOWN):
         state.selected = _move(state, -1 if token == _KEY_UP else 1)
-        state.moved_at = now
     elif token in (b"\r", b"\n"):
         _show(state, directory)
     else:
@@ -172,30 +168,16 @@ def _apply_token(token: bytes, state: UiState, directory: Path,
 
 
 def handle_input(data: bytes, state: UiState, directory: Path,
-                 jump: Jump | None = None, now: float | None = None) -> bool:
+                 jump: Jump | None = None) -> bool:
     """Apply every event in an input chunk in order. Returns True to quit.
 
     `jump(pane_id)` switches Herdr to the pane's tab (the `g` key) and returns
-    an error message or None. `now` is a time.monotonic() value.
+    an error message or None.
     """
-    now = time.monotonic() if now is None else now
     for match in _TOKEN.finditer(data):
-        if _apply_token(match.group(), state, directory, jump, now):
+        if _apply_token(match.group(), state, directory, jump):
             return True
     return False
-
-
-def preview_wait(state: UiState, now: float, delay: float) -> float | None:
-    """Seconds until the arrow-key highlight should reach the viewer, or None."""
-    if state.moved_at is None:
-        return None
-    return max(0.0, state.moved_at + delay - now)
-
-
-def apply_preview(state: UiState, directory: Path, now: float, delay: float) -> None:
-    """Show the highlighted pane once it has rested for `delay` seconds."""
-    if preview_wait(state, now, delay) == 0.0:
-        _show(state, directory)
 
 
 def draw_text(lines: list[str], width: int) -> str:
@@ -228,10 +210,7 @@ def _loop(client, tracker, config, directory, state) -> None:
                 state.error = str(exc)
             next_scan = now + config.scan_interval
             _draw(state, config)
-        timeout = max(0.0, next_scan - time.time())
-        wait = preview_wait(state, time.monotonic(), config.preview_delay)
-        ready, _, _ = select.select([fd], [], [], timeout if wait is None else min(timeout, wait))
-        apply_preview(state, directory, time.monotonic(), config.preview_delay)
+        ready, _, _ = select.select([fd], [], [], max(0.0, next_scan - time.time()))
         if ready:
             if handle_input(os.read(fd, 1024), state, directory,
                             lambda pid: go_to_pane(client, pid)):
