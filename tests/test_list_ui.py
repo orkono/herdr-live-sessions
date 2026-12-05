@@ -13,7 +13,7 @@ from herdr_live.herdr import HerdrError
 from herdr_live.state import read_selected
 
 PANES = {
-    "a": {"pane_id": "a", "workspace_id": "w1", "terminal_title_stripped": "one",
+    "a": {"pane_id": "a", "workspace_id": "w1", "tab_id": "w1:t1", "terminal_title_stripped": "one",
           "agent_session": {"agent": "claude"}},
     "b": {"pane_id": "b", "workspace_id": "w1", "terminal_title_stripped": "two",
           "agent_session": {"agent": "codex"}},
@@ -40,6 +40,11 @@ class BuildRowsTest(unittest.TestCase):
         self.assertEqual(rows[0].age, "5s")
         self.assertEqual(rows[0].title, "two")
         self.assertEqual(rows[0].agent, "codex")
+
+    def test_tab_label_from_tab_list(self):
+        rows = build_rows([PaneActivity("a", 99.0), PaneActivity("b", 98.0)], PANES, LABELS,
+                          None, 100.0, tab_labels={"w1:t1": "backend"})
+        self.assertEqual([r.tab for r in rows], ["backend", ""])
 
     def test_workspace_falls_back_to_id(self):
         rows = build_rows([PaneActivity("c", 99.0)], PANES, LABELS, None, 100.0)
@@ -81,6 +86,10 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(first.endswith("1m"))
         self.assertEqual(display_width(first), 40)
         self.assertEqual(second, "  Upgrade Postgres")
+
+    def test_card_shows_tab_after_workspace(self):
+        row = Row("a", "infra", "t", "claude", "1m", True, tab="db")
+        self.assertIn("· infra › db", render([row], None, 40, 10, None, 3)[2])
 
     def test_render_empty_state(self):
         lines = render([], None, 80, 10, None, 3)
@@ -136,6 +145,9 @@ class FakeClient:
 
     def list_workspaces(self):
         return [{"workspace_id": "w1", "label": "WS"}]
+
+    def list_tabs(self):
+        return [{"tab_id": "w1:t1", "label": "backend"}]
 
     def read_pane(self, pane_id, fmt):
         if pane_id in self.failing:

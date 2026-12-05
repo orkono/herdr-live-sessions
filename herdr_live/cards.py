@@ -2,10 +2,10 @@
 
     LIVE · 1 waiting · 2 active
 
-    ? Claude · infra          1m
+    ? Claude · infra › db     1m
       Upgrade Postgres
 
-    ● Codex · web             5s
+    ● Codex · web › ui        5s
       Dark mode toggle
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ class Row:
     age: str
     active: bool
     waiting: bool = False
+    tab: str = ""
 
 
 def header(rows: list[Row]) -> str:
@@ -44,7 +45,8 @@ def header(rows: list[Row]) -> str:
 def card_lines(row: Row, selected: bool, width: int) -> list[str]:
     """Two lines: marker, agent, workspace and right-aligned age; then the title."""
     marker = _WAITING_MARK if row.waiting else ("●" if row.active else "○")
-    left = clip(f"{marker} {coloured(row.agent)} · {row.workspace}",
+    place = f"{row.workspace} › {row.tab}" if row.tab else row.workspace
+    left = clip(f"{marker} {coloured(row.agent)} · {place}",
                 max(width - display_width(row.age) - 1, 0))
     gap = max(width - display_width(left) - display_width(row.age), 1)
     first = clip(f"{left}{' ' * gap}{row.age}", width)

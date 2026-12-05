@@ -29,7 +29,7 @@ _KEY_UP = b"\x1b[A"
 _KEY_DOWN = b"\x1b[B"
 
 
-def _make_row(pane_id, pane, ws_labels, age, active, waiting=False) -> Row:
+def _make_row(pane_id, pane, ws_labels, age, active, waiting=False, tab_labels=None) -> Row:
     ws_id = pane.get("workspace_id", "")
     return Row(
         pane_id=pane_id,
@@ -39,6 +39,7 @@ def _make_row(pane_id, pane, ws_labels, age, active, waiting=False) -> Row:
         age=age,
         active=active,
         waiting=waiting,
+        tab=(tab_labels or {}).get(pane.get("tab_id", ""), ""),
     )
 
 
@@ -50,24 +51,27 @@ def build_rows(
     now: float,
     waiting: frozenset[str] = frozenset(),
     changed_at: dict[str, float] | None = None,
+    tab_labels: dict[str, str] | None = None,
 ) -> list[Row]:
     """Waiting panes first (no time limit), then recently active ones."""
     changed_at = changed_at or {}
+
+    def make(pid: str, age: str, active: bool, waiting_row: bool = False) -> Row:
+        return _make_row(pid, panes[pid], ws_labels, age, active, waiting_row, tab_labels)
+
     rows = [
-        _make_row(pid, panes[pid], ws_labels,
-                  format_age(now - changed_at[pid]) if pid in changed_at else "-",
-                  True, waiting=True)
+        make(pid, format_age(now - changed_at[pid]) if pid in changed_at else "-",
+             True, waiting_row=True)
         for pid in sorted(waiting, key=lambda p: -changed_at.get(p, 0.0))
         if pid in panes
     ]
     rows += [
-        _make_row(a.pane_id, panes[a.pane_id], ws_labels,
-                  format_age(now - a.last_change), True)
+        make(a.pane_id, format_age(now - a.last_change), True)
         for a in active
         if a.pane_id in panes and a.pane_id not in waiting
     ]
     if selected in panes and selected not in {r.pane_id for r in rows}:
-        rows.append(_make_row(selected, panes[selected], ws_labels, "-", False))
+        rows.append(make(selected, "-", False))
     return rows
 
 
@@ -101,6 +105,7 @@ def scan(
     """Poll herdr once, update the tracker; return (rows, failed read count)."""
     panes = filter_agent_panes(client.list_panes(), config.agents, exclude_workspace)
     labels = {w["workspace_id"]: w.get("label", "") for w in client.list_workspaces()}
+    tabs = {t["tab_id"]: t.get("label", "") for t in client.list_tabs() if "tab_id" in t}
     contents: dict[str, str] = {}
     failed: set[str] = set()
     for pane in panes:
@@ -113,7 +118,7 @@ def scan(
     waiting = _waiting_ids(panes, contents)
     changed_at = {pid: t for pid in waiting if (t := tracker.last_change(pid)) is not None}
     rows = build_rows(tracker.active(now), by_id, labels, selected, now,
-                      waiting=waiting, changed_at=changed_at)
+                      waiting=waiting, changed_at=changed_at, tab_labels=tabs)
     return rows, len(failed)
 
 

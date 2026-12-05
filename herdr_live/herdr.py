@@ -52,6 +52,9 @@ class HerdrClient:
     def list_workspaces(self) -> list[dict]:
         return self.run("workspace", "list").get("result", {}).get("workspaces", [])
 
+    def list_tabs(self) -> list[dict]:
+        return self.run("tab", "list").get("result", {}).get("tabs", [])
+
     def process_cmdlines(self, pane_id: str) -> list[str]:
         """Command lines of the pane's foreground processes."""
         info = self.run("pane", "process-info", "--pane", pane_id)
