@@ -27,6 +27,12 @@ class KindOfTest(unittest.TestCase):
         self.assertEqual(kind_of(["/Users/me/.local/bin/claude", "--resume"]), "claude")
         self.assertEqual(kind_of(["muse"]), "muse")
 
+    def test_versioned_binary(self):
+        self.assertEqual(kind_of(["/Users/me/.local/bin/muse-bin-1.4.25-R9361.1"]), "muse")
+        self.assertEqual(kind_of(["claude-2.1.3"]), "claude")
+        self.assertIsNone(kind_of(["codex-helper"]))
+        self.assertIsNone(kind_of(["pip"]))
+
     def test_interpreter_wrapper(self):
         self.assertEqual(kind_of(["node", "/x/bin/codex.js"]), "codex")
         self.assertEqual(kind_of(["node", "/x/mcp-server.js"]), None)

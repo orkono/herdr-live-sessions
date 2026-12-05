@@ -7,6 +7,7 @@ keeps the Codex session) and misses agents behind an inner pty such as
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from collections import deque
 
@@ -15,6 +16,14 @@ from herdr_live.herdr import HerdrClient, HerdrError
 
 _INTERPRETERS = {"node", "bun", "deno", "python", "python3"}
 _SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs", ".py")
+# "muse", "muse-bin-1.4.25-R9361.1", "claude-2.1.3": a kind, optional "-bin",
+# optional version. Anything else after the kind ("codex-helper") is not an agent.
+_VERSIONED = re.compile(r"([a-z]+)(?:-bin)?(?:[-_@]v?\d[\w.\-]*)?")
+
+
+def _kind_name(name: str) -> str | None:
+    match = _VERSIONED.fullmatch(name)
+    return match.group(1) if match and match.group(1) in KINDS else None
 
 
 def parse_ps(output: str) -> dict[int, list[tuple[int, list[str]]]]:
@@ -33,15 +42,12 @@ def kind_of(argv: list[str]) -> str | None:
     if not argv:
         return None
     name = os.path.basename(argv[0])
-    if name in KINDS:
-        return name
     if name in _INTERPRETERS and len(argv) > 1:
         script = os.path.basename(argv[1])
         for suffix in _SCRIPT_SUFFIXES:
             script = script.removesuffix(suffix)
-        if script in KINDS:
-            return script
-    return None
+        return _kind_name(script)
+    return _kind_name(name)
 
 
 def agent_in_tree(root: int, children: dict[int, list[tuple[int, list[str]]]]) -> str | None:
