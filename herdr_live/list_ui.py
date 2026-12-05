@@ -14,7 +14,8 @@ from typing import Callable
 from pathlib import Path
 
 from herdr_live.activity import ActivityTracker, PaneActivity, format_age
-from herdr_live.ansi import clip, display_width
+from herdr_live.ansi import display_width
+from herdr_live.cards import Row, render, row_at
 from herdr_live.config import Config, load_config
 from herdr_live.herdr import HerdrClient, HerdrError, default_bin, filter_agent_panes
 from herdr_live.jump import go_to_pane
@@ -22,24 +23,10 @@ from herdr_live.state import config_path, read_selected, state_dir, write_select
 from herdr_live.waiting import is_waiting
 
 _CLICK = re.compile(rb"\x1b\[<0;(\d+);(\d+)M")
-_REVERSE = "\x1b[7m"
-_RESET = "\x1b[0m"
-_WAITING_MARK = "\x1b[33m?\x1b[39m"
 _ENTER_SCREEN = "\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h"
 _LEAVE_SCREEN = "\x1b[?1006l\x1b[?1000l\x1b[?7h\x1b[?25h\x1b[?1049l"
 _KEY_UP = b"\x1b[A"
 _KEY_DOWN = b"\x1b[B"
-
-
-@dataclass(frozen=True)
-class Row:
-    pane_id: str
-    workspace: str
-    title: str
-    agent: str
-    age: str
-    active: bool
-    waiting: bool = False
 
 
 def _make_row(pane_id, pane, ws_labels, age, active, waiting=False) -> Row:
@@ -84,37 +71,6 @@ def build_rows(
     return rows
 
 
-def _row_line(row: Row, selected: str | None) -> str:
-    marker = _WAITING_MARK if row.waiting else ("●" if row.active else "○")
-    text = f"{marker} {row.workspace} {row.title} {row.agent} {row.age}"
-    return f"{_REVERSE}{text}{_RESET}" if row.pane_id == selected else text
-
-
-def render(
-    rows: list[Row],
-    selected: str | None,
-    width: int,
-    height: int,
-    error: str | None,
-    window_minutes: int,
-) -> list[str]:
-    lines = [_header(rows)]
-    if rows:
-        lines += [_row_line(r, selected) for r in rows]
-    else:
-        lines.append(f"No active sessions in the last {window_minutes} minutes")
-    if error:
-        lines = lines[: max(height - 1, 1)] + ["! " + error]
-    return [clip(ln, width) for ln in lines[:height]]
-
-
-def _header(rows: list[Row]) -> str:
-    waiting = sum(r.waiting for r in rows)
-    active = sum(r.active and not r.waiting for r in rows)
-    prefix = f"LIVE · {waiting} waiting · " if waiting else "LIVE · "
-    return f"{prefix}{active} active"
-
-
 def parse_click(data: bytes) -> int | None:
     match = _CLICK.fullmatch(data)
     return int(match.group(2)) - 1 if match else None
@@ -125,6 +81,8 @@ class UiState:
     rows: list[Row]
     selected: str | None
     error: str | None = None
+    # time.monotonic() of the last arrow move not yet shown in the viewer.
+    moved_at: float | None = None
 
 
 def _live_workspace(directory: Path) -> str | None:
@@ -183,43 +141,61 @@ _TOKEN = re.compile(rb"\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-?]*[ -/]*[@-~]|.", re.DOT
 Jump = Callable[[str], "str | None"]
 
 
+def _show(state: UiState, directory: Path) -> None:
+    """Send the highlighted pane to the viewer now."""
+    if state.selected:
+        write_selected(directory, state.selected)
+    state.moved_at = None
+
+
 def _apply_token(token: bytes, state: UiState, directory: Path,
-                 jump: Jump | None) -> bool:
+                 jump: Jump | None, now: float) -> bool:
     """Apply one input token. Returns True to quit."""
     if token in (b"q", b"Q"):
         return True
     if token in (b"g", b"G"):
         if state.selected and jump is not None:
-            write_selected(directory, state.selected)
+            _show(state, directory)
             state.error = jump(state.selected)
-        return False
-    if token == _KEY_UP:
-        state.selected = _move(state, -1)
-    elif token == _KEY_DOWN:
-        state.selected = _move(state, 1)
+    elif token in (_KEY_UP, _KEY_DOWN):
+        state.selected = _move(state, -1 if token == _KEY_UP else 1)
+        state.moved_at = now
     elif token in (b"\r", b"\n"):
-        if state.selected:
-            write_selected(directory, state.selected)
+        _show(state, directory)
     else:
-        row = parse_click(token)
-        index = None if row is None else row - 1
-        if index is not None and 0 <= index < len(state.rows):
+        line = parse_click(token)
+        index = None if line is None else row_at(line, len(state.rows))
+        if index is not None:
             state.selected = state.rows[index].pane_id
-            write_selected(directory, state.selected)
+            _show(state, directory)
     return False
 
 
 def handle_input(data: bytes, state: UiState, directory: Path,
-                 jump: Jump | None = None) -> bool:
+                 jump: Jump | None = None, now: float | None = None) -> bool:
     """Apply every event in an input chunk in order. Returns True to quit.
 
     `jump(pane_id)` switches Herdr to the pane's tab (the `g` key) and returns
-    an error message or None.
+    an error message or None. `now` is a time.monotonic() value.
     """
+    now = time.monotonic() if now is None else now
     for match in _TOKEN.finditer(data):
-        if _apply_token(match.group(), state, directory, jump):
+        if _apply_token(match.group(), state, directory, jump, now):
             return True
     return False
+
+
+def preview_wait(state: UiState, now: float, delay: float) -> float | None:
+    """Seconds until the arrow-key highlight should reach the viewer, or None."""
+    if state.moved_at is None:
+        return None
+    return max(0.0, state.moved_at + delay - now)
+
+
+def apply_preview(state: UiState, directory: Path, now: float, delay: float) -> None:
+    """Show the highlighted pane once it has rested for `delay` seconds."""
+    if preview_wait(state, now, delay) == 0.0:
+        _show(state, directory)
 
 
 def draw_text(lines: list[str], width: int) -> str:
@@ -252,7 +228,10 @@ def _loop(client, tracker, config, directory, state) -> None:
                 state.error = str(exc)
             next_scan = now + config.scan_interval
             _draw(state, config)
-        ready, _, _ = select.select([fd], [], [], max(0.0, next_scan - time.time()))
+        timeout = max(0.0, next_scan - time.time())
+        wait = preview_wait(state, time.monotonic(), config.preview_delay)
+        ready, _, _ = select.select([fd], [], [], timeout if wait is None else min(timeout, wait))
+        apply_preview(state, directory, time.monotonic(), config.preview_delay)
         if ready:
             if handle_input(os.read(fd, 1024), state, directory,
                             lambda pid: go_to_pane(client, pid)):

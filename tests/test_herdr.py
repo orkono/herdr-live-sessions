@@ -85,6 +85,16 @@ class FilterTests(unittest.TestCase):
         out = filter_agent_panes(panes, ("claude", "codex"), "wL")
         self.assertEqual([p["pane_id"] for p in out], ["a", "b"])
 
+    def test_empty_agent_list_means_every_agent(self):
+        panes = [
+            {"pane_id": "a", "workspace_id": "w1", "agent_session": {"agent": "muse"}},
+            {"pane_id": "b", "workspace_id": "w1", "agent_session": {"agent": "claude"}},
+            {"pane_id": "c", "workspace_id": "w1", "agent_session": {}},
+            {"pane_id": "d", "workspace_id": "w1"},
+        ]
+        out = filter_agent_panes(panes, (), None)
+        self.assertEqual([p["pane_id"] for p in out], ["a", "b"])
+
 
 if __name__ == "__main__":
     unittest.main()

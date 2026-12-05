@@ -5,7 +5,8 @@ from pathlib import Path
 from herdr_live.activity import PaneActivity
 from herdr_live.ansi import display_width
 from herdr_live.list_ui import (
-    Row, UiState, build_rows, draw_text, handle_input, parse_click, render, scan,
+    Row, UiState, apply_preview, build_rows, draw_text, handle_input, parse_click,
+    preview_wait, render, scan,
 )
 from herdr_live.activity import ActivityTracker
 from herdr_live.config import Config
@@ -57,9 +58,13 @@ class BuildRowsTest(unittest.TestCase):
 class RenderTest(unittest.TestCase):
     def test_render_highlights_selected(self):
         lines = render([_row("a"), _row("b")], "b", 80, 10, None, 3)
-        self.assertNotIn("\x1b[7m", lines[1])
-        self.assertIn("\x1b[7m", lines[2])
         self.assertEqual(lines[0], "LIVE · 2 active")
+        self.assertEqual(lines[1], "")
+        self.assertNotIn("\x1b[7m", lines[2] + lines[3])
+        self.assertEqual(lines[4], "")
+        self.assertTrue(lines[5].startswith("\x1b[7m"))
+        self.assertTrue(lines[6].startswith("\x1b[7m"))
+        self.assertEqual(display_width(lines[5]), 80)
 
     def test_header_counts_only_active_rows(self):
         lines = render([_row("a"), _row("b", active=False)], None, 80, 10, None, 3)
@@ -67,7 +72,16 @@ class RenderTest(unittest.TestCase):
 
     def test_render_inactive_marker(self):
         lines = render([_row("a", active=False)], None, 80, 10, None, 3)
-        self.assertTrue(lines[1].startswith("○"))
+        self.assertTrue(lines[2].startswith("○"))
+
+    def test_card_shows_agent_workspace_age_and_title(self):
+        row = Row("a", "infra", "Upgrade Postgres", "muse", "1m", True)
+        first, second = render([row], None, 40, 10, None, 3)[2:4]
+        self.assertIn("Muse", first)
+        self.assertIn("· infra", first)
+        self.assertTrue(first.endswith("1m"))
+        self.assertEqual(display_width(first), 40)
+        self.assertEqual(second, "  Upgrade Postgres")
 
     def test_render_empty_state(self):
         lines = render([], None, 80, 10, None, 3)
@@ -104,7 +118,7 @@ class WaitingRowsTest(unittest.TestCase):
         rows = [Row("a", "WS", "t", "claude", "5s", True, waiting=True), _row("b")]
         lines = render(rows, None, 80, 10, None, 3)
         self.assertEqual(lines[0], "LIVE \u00b7 1 waiting \u00b7 1 active")
-        self.assertIn("?", lines[1].split(" ")[0])
+        self.assertIn("?", lines[2].split(" ")[0])
 
 
 class DrawTextTest(unittest.TestCase):
@@ -162,7 +176,7 @@ class HandleInputTest(unittest.TestCase):
         self.state = UiState(rows=[_row("a"), _row("b"), _row("c")], selected="a")
 
     def test_coalesced_press_release_selects_once(self):
-        self.assertFalse(handle_input(b"\x1b[<0;5;3M\x1b[<0;5;3m", self.state, self.dir))
+        self.assertFalse(handle_input(b"\x1b[<0;5;6M\x1b[<0;5;6m", self.state, self.dir))
         self.assertEqual(self.state.selected, "b")
         self.assertEqual(read_selected(self.dir), "b")
 
@@ -176,18 +190,48 @@ class HandleInputTest(unittest.TestCase):
         self.assertTrue(handle_input(b"\x1b[Bq", self.state, self.dir))
 
     def test_header_and_out_of_range_clicks_ignored(self):
-        handle_input(b"\x1b[<0;5;1M\x1b[<0;5;9M", self.state, self.dir)
+        handle_input(b"\x1b[<0;5;1M\x1b[<0;5;5M\x1b[<0;5;12M", self.state, self.dir)
         self.assertEqual(self.state.selected, "a")
         self.assertIsNone(read_selected(self.dir))
 
     def test_wheel_then_click_still_selects(self):
-        handle_input(b"\x1b[<64;5;3M\x1b[<0;5;4M", self.state, self.dir)
+        handle_input(b"\x1b[<64;5;3M\x1b[<0;5;10M", self.state, self.dir)
         self.assertEqual(self.state.selected, "c")
         self.assertEqual(read_selected(self.dir), "c")
 
     def test_enter_writes_highlight(self):
         handle_input(b"\x1b[B\r", self.state, self.dir)
         self.assertEqual(read_selected(self.dir), "b")
+
+    def test_card_second_line_selects_and_separator_does_not(self):
+        handle_input(b"\x1b[<0;5;7M", self.state, self.dir)
+        self.assertEqual(self.state.selected, "b")
+        handle_input(b"\x1b[<0;5;8M", self.state, self.dir)
+        self.assertEqual(self.state.selected, "b")
+
+    def test_arrow_waits_before_viewer_follows(self):
+        handle_input(b"\x1b[B", self.state, self.dir, now=10.0)
+        self.assertEqual(self.state.selected, "b")
+        self.assertIsNone(read_selected(self.dir))
+        self.assertAlmostEqual(preview_wait(self.state, 11.0, 1.5), 0.5)
+        apply_preview(self.state, self.dir, 11.0, 1.5)
+        self.assertIsNone(read_selected(self.dir))
+        apply_preview(self.state, self.dir, 11.5, 1.5)
+        self.assertEqual(read_selected(self.dir), "b")
+        self.assertIsNone(preview_wait(self.state, 12.0, 1.5))
+
+    def test_each_arrow_restarts_the_wait(self):
+        handle_input(b"\x1b[B", self.state, self.dir, now=10.0)
+        handle_input(b"\x1b[B", self.state, self.dir, now=11.0)
+        apply_preview(self.state, self.dir, 12.0, 1.5)
+        self.assertIsNone(read_selected(self.dir))
+        apply_preview(self.state, self.dir, 12.5, 1.5)
+        self.assertEqual(read_selected(self.dir), "c")
+
+    def test_enter_shows_at_once_and_cancels_wait(self):
+        handle_input(b"\x1b[B\r", self.state, self.dir, now=10.0)
+        self.assertEqual(read_selected(self.dir), "b")
+        self.assertIsNone(preview_wait(self.state, 10.0, 1.5))
 
     def test_g_jumps_to_highlighted_pane(self):
         jumped = []

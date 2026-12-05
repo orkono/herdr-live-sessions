@@ -65,9 +65,13 @@ class HerdrClient:
 def filter_agent_panes(
     panes: list[dict], agents: tuple[str, ...], exclude_workspace: str | None
 ) -> list[dict]:
+    """Panes running an agent, outside LIVE; `agents` limits the kinds (empty: all)."""
+    def wanted(kind) -> bool:
+        return bool(kind) and (not agents or kind in agents)
+
     return [
         p
         for p in panes
-        if (p.get("agent_session") or {}).get("agent") in agents
+        if wanted((p.get("agent_session") or {}).get("agent"))
         and p.get("workspace_id") != exclude_workspace
     ]
