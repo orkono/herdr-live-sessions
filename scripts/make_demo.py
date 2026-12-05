@@ -3,7 +3,7 @@
 All sessions, workspaces and screens are made up. Run from the repository root:
 
     python3 scripts/make_demo.py /tmp/demo.cast
-    agg --font-size 16 /tmp/demo.cast assets/demo-v0.5.gif
+    agg --font-size 16 /tmp/demo.cast assets/demo-v0.6.gif
 """
 from __future__ import annotations
 
@@ -26,16 +26,16 @@ DIM, BOLD, RESET = "\x1b[2m", "\x1b[1m", "\x1b[0m"
 ORANGE, GREEN, CYAN, YELLOW = "\x1b[38;5;209m", "\x1b[32m", "\x1b[36m", "\x1b[33m"
 
 SESSIONS = {
-    "w1:p1": ("api", "Add rate limiting", "claude"),
-    "w2:p1": ("web", "Dark mode toggle", "codex"),
-    "w3:p2": ("docs", "Rewrite install guide", "muse"),
-    "w4:p1": ("infra", "Upgrade Postgres", "claude"),
+    "w1:p1": ("api", "server", "Add rate limiting", "claude"),
+    "w2:p1": ("web", "ui", "Dark mode toggle", "codex"),
+    "w3:p2": ("docs", "guide", "Rewrite install guide", "muse"),
+    "w4:p1": ("infra", "db", "Upgrade Postgres", "claude"),
 }
 
 
 def row(pane_id: str, age: str, waiting: bool = False) -> Row:
-    ws, title, agent = SESSIONS[pane_id]
-    return Row(pane_id, ws, title, agent, age, True, waiting)
+    ws, tab, title, agent = SESSIONS[pane_id]
+    return Row(pane_id, ws, title, agent, age, True, waiting, tab)
 
 
 def claude_screen(task: str, steps: list[str], prompt: str = "") -> str:

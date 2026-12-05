@@ -4,7 +4,7 @@
 
 **Every busy agent session, one click away.**
 
-<p align="center"><img src="assets/demo-v0.5.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
+<p align="center"><img src="assets/demo-v0.6.gif" alt="The LIVE workspace: a list of busy and waiting agent sessions on the left, a live view of the selected one on the right; pressing the go-to-tab button switches to that session's workspace and tab"></p>
 
 You run many AI agent sessions (Claude Code, Codex, Muse…) across Herdr workspaces. This
 [Herdr](https://herdr.dev) plugin adds a workspace labelled `LIVE` that shows
@@ -14,7 +14,7 @@ leaving it:
 - **Left pane (~35 %):** first the sessions **waiting for you** (marked `?`),
   then the agent panes whose screen changed in the last few minutes, newest
   first, across all workspaces. Each session is a card: the agent (Claude,
-  Codex, Muse, Gemini… in its own colour), the workspace, the time since the
+  Codex, Muse, Gemini… in its own colour), the workspace and tab, the time since the
   last change, and the title on the second line. Click a card to show it.
 - **Right pane (~65 %):** a live, read-only view of the selected pane, refreshed
   twice a second. The `[ go to tab ]` button on the second row of its top bar switches Herdr to
@@ -134,5 +134,5 @@ The demo GIF is drawn by the plugin's own rendering code with made-up sessions:
 
 ```sh
 python3 scripts/make_demo.py /tmp/demo.cast
-agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo-v0.5.gif
+agg --font-size 16 --last-frame-duration 3 /tmp/demo.cast assets/demo-v0.6.gif
 ```
